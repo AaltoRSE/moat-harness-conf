@@ -71,27 +71,27 @@ jobs:
 
       - name: Build executable
         run: |
-          "$PYROOT/bin/pyinstaller" --onefile --name moat-install \
+          "$PYROOT/bin/pyinstaller" --onefile --name moat-harness-conf \
             --hiddenimport certifi \
-            --runtime-hook=hooks/pyi_rth_ca_certs.py moat_install/__main__.py
+            --runtime-hook=hooks/pyi_rth_ca_certs.py moat_harness_conf/__main__.py
 
       - name: Copy LICENSE and README.md to dist
         run: cp LICENSE README.md dist/
 
       - name: Create names for the artifacts
         run: |
-          echo "MOAT_INSTALL_TAR=moat-install_Linux_${{ matrix.arch }}.tar.gz" >> $GITHUB_ENV
-          echo "MOAT_INSTALL_ARTIFACT=moat-install_${GITHUB_REF#refs/tags/v}_Linux_${{ matrix.arch }}" >> $GITHUB_ENV
+          echo "MOAT_HARNESS_CONF_TAR=moat-harness-conf_Linux_${{ matrix.arch }}.tar.gz" >> $GITHUB_ENV
+          echo "MOAT_HARNESS_CONF_ARTIFACT=moat-harness-conf_${GITHUB_REF#refs/tags/v}_Linux_${{ matrix.arch }}" >> $GITHUB_ENV
 
       - name: Tar up the release
         working-directory: dist
-        run: tar -c -f ${{ env.MOAT_INSTALL_TAR }} moat-install LICENSE README.md
+        run: tar -c -f ${{ env.MOAT_HARNESS_CONF_TAR }} moat-harness-conf LICENSE README.md
 
       - name: Upload built release as an artifact
         uses: actions/upload-artifact@v7
         with:
-          name: ${{ env.MOAT_INSTALL_ARTIFACT }}
-          path: dist/${{ env.MOAT_INSTALL_TAR }}
+          name: ${{ env.MOAT_HARNESS_CONF_ARTIFACT }}
+          path: dist/${{ env.MOAT_HARNESS_CONF_TAR }}
 
   build-macos:
     runs-on: ${{ matrix.runner }}
@@ -119,26 +119,26 @@ jobs:
 
       - name: Build executable
         run: |
-          pyinstaller --onefile --name moat-install --hiddenimport certifi \
-            --runtime-hook=hooks/pyi_rth_ca_certs.py moat_install/__main__.py
+          pyinstaller --onefile --name moat-harness-conf --hiddenimport certifi \
+            --runtime-hook=hooks/pyi_rth_ca_certs.py moat_harness_conf/__main__.py
 
       - name: Copy LICENSE and README.md to dist
         run: cp LICENSE README.md dist/
 
       - name: Create names for the artifacts
         run: |
-          echo "MOAT_INSTALL_TAR=moat-install_Darwin_${{ matrix.arch }}.tar.gz" >> $GITHUB_ENV
-          echo "MOAT_INSTALL_ARTIFACT=moat-install_${GITHUB_REF#refs/tags/v}_Darwin_${{ matrix.arch }}" >> $GITHUB_ENV
+          echo "MOAT_HARNESS_CONF_TAR=moat-harness-conf_Darwin_${{ matrix.arch }}.tar.gz" >> $GITHUB_ENV
+          echo "MOAT_HARNESS_CONF_ARTIFACT=moat-harness-conf_${GITHUB_REF#refs/tags/v}_Darwin_${{ matrix.arch }}" >> $GITHUB_ENV
 
       - name: Tar up the release
         working-directory: dist
-        run: tar -c -f ${{ env.MOAT_INSTALL_TAR }} moat-install LICENSE README.md
+        run: tar -c -f ${{ env.MOAT_HARNESS_CONF_TAR }} moat-harness-conf LICENSE README.md
 
       - name: Upload built release as an artifact
         uses: actions/upload-artifact@v7
         with:
-          name: ${{ env.MOAT_INSTALL_ARTIFACT }}
-          path: dist/${{ env.MOAT_INSTALL_TAR }}
+          name: ${{ env.MOAT_HARNESS_CONF_ARTIFACT }}
+          path: dist/${{ env.MOAT_HARNESS_CONF_TAR }}
 
   release:
     name: Build release
@@ -149,17 +149,17 @@ jobs:
 
       - name: Get tag
         run: |
-          echo "MOAT_INSTALL_TAG=${GITHUB_REF#refs/tags/v}" >> $GITHUB_ENV
+          echo "MOAT_HARNESS_CONF_TAG=${GITHUB_REF#refs/tags/v}" >> $GITHUB_ENV
 
       - name: Download artifacts
         uses: actions/download-artifact@v8
         with:
           path: dist
-          pattern: moat-install_${{ env.MOAT_INSTALL_TAG }}_*
+          pattern: moat-harness-conf_${{ env.MOAT_HARNESS_CONF_TAG }}_*
           merge-multiple: true
 
       - name: Calculate checksum
-        run: sha256sum * > moat-install_${GITHUB_REF#refs/tags/v}_checksums.txt
+        run: sha256sum * > moat-harness-conf_${GITHUB_REF#refs/tags/v}_checksums.txt
         working-directory: dist
 
       - name: Release

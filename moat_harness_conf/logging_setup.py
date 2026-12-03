@@ -1,16 +1,16 @@
 """Central logging configuration — the project's logging standard.
 
-All debugging information in moat-install is emitted through Python's
+All debugging information in moat-harness-conf is emitted through Python's
 :mod:`logging` module, never via bare ``print()`` to stderr. The rules every
 module must follow:
 
 * Each module creates its logger once at import time:
   ``logger = get_logger(__name__)``.
 * Adapters additionally get a per-harness child logger via
-  :class:`moat_install.adapters._base.Adapter` (``self.log``), so log records
+  :class:`moat_harness_conf.adapters._base.Adapter` (``self.log``), so log records
   identify the harness.
 * ``cli.run()`` calls :func:`setup_logging` once per run, right after argument
-  parsing: with ``--debug`` the ``moat_install`` package logger runs at DEBUG
+  parsing: with ``--debug`` the ``moat_harness_conf`` package logger runs at DEBUG
   level (the verbose decision trace — path resolution, merge steps, HTTP
   calls, file creation, backups, rc-file edits); without it, the level is
   WARNING and debug records are dropped.
@@ -18,7 +18,7 @@ module must follow:
   summaries. DEBUG records keep the historical ``[debug] `` prefix; other
   levels carry their level name (``[warning]``, ``[error]``).
 * Secrets: log messages must never contain API key material. Masking is the
-  caller's responsibility — ``moat_install.home.mask_key`` is the single
+  caller's responsibility — ``moat_harness_conf.home.mask_key`` is the single
   masking helper — and is guarded end to end by
   ``tests/test_cli.py::test_debug_masks_secrets``.
 """
@@ -30,15 +30,15 @@ import sys
 from typing import Optional, TextIO
 
 #: Root name of the package logger; every module logger lives below it.
-LOGGER_NAME = "moat_install"
+LOGGER_NAME = "moat_harness_conf"
 
 
 def get_logger(name: Optional[str] = None) -> logging.Logger:
     """Return a logger inside the package namespace.
 
     ``get_logger()`` returns the package logger itself; ``get_logger(__name__)``
-    returns the caller's module logger (already under ``moat_install``), and any
-    other name is namespaced under ``moat_install`` so that the configuration
+    returns the caller's module logger (already under ``moat_harness_conf``), and any
+    other name is namespaced under ``moat_harness_conf`` so that the configuration
     installed by :func:`setup_logging` always applies.
     """
     if not name:
@@ -63,7 +63,7 @@ class _PrefixFormatter(logging.Formatter):
 def setup_logging(debug: bool = False, stream: Optional[TextIO] = None) -> None:
     """(Re)configure the package logger; safe to call repeatedly.
 
-    Installs exactly one stderr handler on the ``moat_install`` logger —
+    Installs exactly one stderr handler on the ``moat_harness_conf`` logger —
     replacing any previous handler, so repeated calls never accumulate
     handlers — and sets the level: DEBUG when ``debug`` is true (``--debug``),
     WARNING otherwise. ``stream`` defaults to the current ``sys.stderr`` and

@@ -28,7 +28,7 @@ def render_summary(
     lines: List[str] = []
     prefix = "WOULD " if dry_run else ""
     lines.append("")
-    lines.append(f"=== moat-install summary{' (dry run)' if dry_run else ''} ===")
+    lines.append(f"=== moat-harness-conf summary{' (dry run)' if dry_run else ''} ===")
     header = (
         f"{'harness':<16} {'provider':<13} {prefix + 'status':<18} "
         f"{'key mode':<9} {'parse':<18} {'files / backups'}"
@@ -85,7 +85,7 @@ def render_brief_summary(
     lines: List[str] = []
     prefix = "WOULD " if dry_run else ""
     lines.append("")
-    lines.append(f"=== moat-install summary{' (dry run)' if dry_run else ''} ===")
+    lines.append(f"=== moat-harness-conf summary{' (dry run)' if dry_run else ''} ===")
     lines.append(
         "Providers: "
         + ", ".join(

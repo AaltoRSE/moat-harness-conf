@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from moat_install.home import (
+from moat_harness_conf.home import (
     ENV_FILE_NAME,
     RC_GUARD_BEGIN,
     mask_key,
@@ -15,7 +15,7 @@ from moat_install.home import (
     update_rc_file,
     write_env_file,
 )
-from moat_install.providers import ProviderRegistry
+from moat_harness_conf.providers import ProviderRegistry
 
 
 def test_mask_key() -> None:
@@ -26,33 +26,33 @@ def test_mask_key() -> None:
 
 
 def test_resolution_home_base_flag_wins(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("MOAT_INSTALL_HOME_BASE", str(tmp_path))
+    monkeypatch.setenv("MOAT_HARNESS_CONF_HOME_BASE", str(tmp_path))
     got = resolve_home_base(str(tmp_path / "explicit"), False)
     assert got == tmp_path / "explicit"
 
 
 def test_resolution_init_home_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.delenv("MOAT_INSTALL_HOME_BASE", raising=False)
+    monkeypatch.delenv("MOAT_HARNESS_CONF_HOME_BASE", raising=False)
     got = resolve_home_base(None, True)
     assert got == tmp_path
 
 
 def test_resolution_env_var_default(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     base = tmp_path / "moat-home"
-    monkeypatch.setenv("MOAT_INSTALL_HOME_BASE", str(base))
+    monkeypatch.setenv("MOAT_HARNESS_CONF_HOME_BASE", str(base))
     got = resolve_home_base(None, False)
     assert got == base
 
 
 def test_resolution_prompt_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("MOAT_INSTALL_HOME_BASE", raising=False)
+    monkeypatch.delenv("MOAT_HARNESS_CONF_HOME_BASE", raising=False)
     got = resolve_home_base(None, False, prompt=lambda: "/some/prompted/path")
     assert got == Path("/some/prompted/path")
 
 
 def test_resolution_failure_without_prompt(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("MOAT_INSTALL_HOME_BASE", raising=False)
+    monkeypatch.delenv("MOAT_HARNESS_CONF_HOME_BASE", raising=False)
     with pytest.raises(RuntimeError):
         resolve_home_base(None, False, prompt=None)
 
@@ -122,8 +122,8 @@ def test_env_file_idempotent(tmp_path: Path, registry: ProviderRegistry) -> None
 def test_env_file_header_not_duplicated(tmp_path: Path, registry: ProviderRegistry) -> None:
     for _ in range(3):
         write_env_file(tmp_path, _selections(registry))
-    text = (tmp_path / ".config/moat-install" / ENV_FILE_NAME).read_text("utf-8")
-    assert text.count("# Managed by moat-install") == 1
+    text = (tmp_path / ".config/moat-harness-conf" / ENV_FILE_NAME).read_text("utf-8")
+    assert text.count("# Managed by moat-harness-conf") == 1
 
 
 def test_env_file_preserves_unknown_lines(tmp_path: Path, registry: ProviderRegistry) -> None:
@@ -171,7 +171,7 @@ def test_rc_block_appended_once(tmp_path: Path) -> None:
     assert second.status == "no-change"
     text = rc.read_text("utf-8")
     assert text.count(RC_GUARD_BEGIN) == 1
-    assert '. "$HOME/.config/moat-install/env.sh"' in text
+    assert '. "$HOME/.config/moat-harness-conf/env.sh"' in text
 
 
 def test_rc_block_preserves_existing_content(tmp_path: Path) -> None:

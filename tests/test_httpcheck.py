@@ -10,7 +10,7 @@ from email.message import Message
 
 import pytest
 
-from moat_install.httpcheck import (
+from moat_harness_conf.httpcheck import (
     ANTHROPIC_VERSION,
     anthropic_base_url_for,
     auth_headers,
@@ -18,7 +18,7 @@ from moat_install.httpcheck import (
     check_provider,
     discover_models,
 )
-from moat_install.providers import AUTH_BEARER, ProviderProfile
+from moat_harness_conf.providers import AUTH_BEARER, ProviderProfile
 
 SECRET = secrets.token_hex(24)
 

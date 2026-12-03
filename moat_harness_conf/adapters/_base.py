@@ -94,7 +94,7 @@ class Adapter(ABC):
         # False when --init-home-dir was given — the harness runs directly on
         # the host and no sandbox relaxation may be assumed.
         self.container_mode = container_mode
-        # Per-harness child logger (e.g. ``moat_install.adapters.pi``) so log
+        # Per-harness child logger (e.g. ``moat_harness_conf.adapters.pi``) so log
         # records identify the harness; all output goes through ``logging``
         # (see ``logging_setup.py``).
         self.log = get_logger(f"{__name__}.{self.name or 'unnamed'}")

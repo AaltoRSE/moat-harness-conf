@@ -1,4 +1,4 @@
-"""The logging standard (``moat_install.logging_setup``).
+"""The logging standard (``moat_harness_conf.logging_setup``).
 
 Covers: logger namespacing, handler idempotency, level switching, the
 ``[debug]`` output format, and the guarantee that debug traces of file
@@ -17,10 +17,10 @@ from typing import Any, Iterator
 
 import pytest
 
-from moat_install.adapters.pi import PiAdapter
-from moat_install.cli import run
-from moat_install.httpcheck import check_provider
-from moat_install.logging_setup import LOGGER_NAME, get_logger, setup_logging
+from moat_harness_conf.adapters.pi import PiAdapter
+from moat_harness_conf.cli import run
+from moat_harness_conf.httpcheck import check_provider
+from moat_harness_conf.logging_setup import LOGGER_NAME, get_logger, setup_logging
 from tests.conftest import ENV_GATEWAY, KEY_GATEWAY
 
 # ----------------------------------------------------------------------
@@ -29,9 +29,9 @@ from tests.conftest import ENV_GATEWAY, KEY_GATEWAY
 
 
 def test_get_logger_namespaces_under_the_package() -> None:
-    assert get_logger() is logging.getLogger("moat_install")
-    assert get_logger("moat_install.home") is logging.getLogger("moat_install.home")
-    assert get_logger("home") is logging.getLogger("moat_install.home")
+    assert get_logger() is logging.getLogger("moat_harness_conf")
+    assert get_logger("moat_harness_conf.home") is logging.getLogger("moat_harness_conf.home")
+    assert get_logger("home") is logging.getLogger("moat_harness_conf.home")
     # Everything hangs below the package logger, so setup_logging governs it.
     assert get_logger("anything").name.startswith(f"{LOGGER_NAME}.")
 
@@ -71,10 +71,10 @@ def test_warning_level_drops_debug_records() -> None:
 
 @pytest.fixture
 def spec_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    """Point $MOAT_INSTALL_PROVIDERS at a minimal spec file."""
+    """Point $MOAT_HARNESS_CONF_PROVIDERS at a minimal spec file."""
     path = tmp_path / "providers.json"
     path.write_text(json.dumps(_SPEC), encoding="utf-8")
-    monkeypatch.setenv("MOAT_INSTALL_PROVIDERS", str(path))
+    monkeypatch.setenv("MOAT_HARNESS_CONF_PROVIDERS", str(path))
     yield
 
 
@@ -97,7 +97,7 @@ _SPEC: dict = {
 @pytest.fixture
 def mock_validate(monkeypatch: pytest.MonkeyPatch) -> None:
     """Silence the /models validation (no network)."""
-    monkeypatch.setattr("moat_install.cli.check_provider", lambda *a, **k: (True, "mocked"))
+    monkeypatch.setattr("moat_harness_conf.cli.check_provider", lambda *a, **k: (True, "mocked"))
 
 
 def test_cli_debug_flag_produces_debug_trace(

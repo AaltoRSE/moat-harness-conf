@@ -1,7 +1,7 @@
 """CLI parsing, orchestration, and exit codes.
 
-The ``moat-install`` entry point (``[project.scripts]`` in pyproject.toml and
-``python -m moat-install`` via ``__main__.py``). Contains zero
+The ``moat-harness-conf`` entry point (``[project.scripts]`` in pyproject.toml and
+``python -m moat-harness-conf`` via ``__main__.py``). Contains zero
 harness-specific branches: everything is driven by the provider registry
 (``providers.py``) and the adapter registry (``adapters/__init__.py``).
 """
@@ -81,7 +81,7 @@ _BANNER = r"""
                   __           ||:   |
                  |__|          ||: . |
     ~ ~~ ~ ~~ ~ ~~ ~ ~~ ~ ~~   ||: , |  ~ ~~ ~ ~~ ~ ~~ ~ ~~
-                  m o a t - i n s t a l l
+                  m o a t - h a r n e s s - c o n f
 
    This tool configures agentic coding harnesses (pi, claude,
    codex, aider, goose, opencode, cline, oh-my-pi) so that they
@@ -118,9 +118,9 @@ def _check_dependencies() -> Optional[str]:
     if missing:
         names = " ".join(missing)
         return (
-            f"moat-install requires the {names} package(s) but they are not "
+            f"moat-harness-conf requires the {names} package(s) but they are not "
             "importable.\n"
-            "Remedy: if installed via pipx run  pipx reinstall moat-install\n"
+            "Remedy: if installed via pipx run  pipx reinstall moat-harness-conf\n"
             f"        otherwise run       pip install {names}"
         )
     return None
@@ -135,18 +135,18 @@ def _version_string() -> str:
     """Return the project version for ``--version``.
 
     Prefers the installed distribution's metadata (authoritative for pipx/uv/pip
-    installs); falls back to ``moat_install.__version__`` when the distribution
+    installs); falls back to ``moat_harness_conf.__version__`` when the distribution
     metadata is unavailable (source checkout without install, frozen binary).
     """
     try:
-        return importlib.metadata.version("moat-install")
+        return importlib.metadata.version("moat-harness-conf")
     except importlib.metadata.PackageNotFoundError:
         return __version__
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="moat-install",
+        prog="moat-harness-conf",
         description=(
             "Configure agentic coding harnesses to use the providers defined in "
             "the provider specification file, writing each harness's global "
@@ -191,7 +191,8 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         metavar="PATH",
         help=(
-            "explicit home base directory (wins over $MOAT_INSTALL_HOME_BASE and --init-home-dir)"
+            "explicit home base directory (wins over $MOAT_HARNESS_CONF_HOME_BASE "
+            "and --init-home-dir)"
         ),
     )
     parser.add_argument(
@@ -318,7 +319,7 @@ def collect_env_aliases(harness_names: List[str], default_profile: ProviderProfi
 def resolve_specification_path(specification_flag: Optional[str]) -> Optional[Path]:
     """Resolve the provider specification file path.
 
-    Precedence: ``--provider-specification`` → ``$MOAT_INSTALL_PROVIDERS``.
+    Precedence: ``--provider-specification`` → ``$MOAT_HARNESS_CONF_PROVIDERS``.
     Returns ``None`` when neither is set (the caller turns that into a usage
     error — providers are no longer hard-coded in the code base).
     """
@@ -445,7 +446,7 @@ def probe_anthropic_messages(
 
 
 def run(argv: Optional[Sequence[str]] = None) -> int:
-    """Run moat-install; returns the process exit code."""
+    """Run moat-harness-conf; returns the process exit code."""
     _print_banner()
 
     dep_problem = _check_dependencies()
@@ -524,12 +525,12 @@ def run(argv: Optional[Sequence[str]] = None) -> int:
         print(
             f"note: no API key entered for provider '{profile.name}' "
             f"({profile.api_key_env}); endpoint not configured — re-run "
-            "moat-install after retrieving the key to configure it"
+            "moat-harness-conf after retrieving the key to configure it"
         )
     if not selections:
         print(
             "No API keys were entered, so no endpoints were configured. "
-            "Re-run moat-install after retrieving the key(s) to configure them."
+            "Re-run moat-harness-conf after retrieving the key(s) to configure them."
         )
         return EXIT_OK
 
@@ -592,7 +593,7 @@ def run(argv: Optional[Sequence[str]] = None) -> int:
                 guarded = ""
                 with contextlib.suppress(OSError):
                     guarded = rc.read_text(encoding="utf-8")
-                if "# >>> moat-install >>>" in guarded:
+                if "# >>> moat-harness-conf >>>" in guarded:
                     action = "source block already present"
                 else:
                     action = (

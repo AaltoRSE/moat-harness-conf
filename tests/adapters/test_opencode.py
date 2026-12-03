@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from moat_install.adapters.opencode import OpencodeAdapter
+from moat_harness_conf.adapters.opencode import OpencodeAdapter
 from tests.conftest import (
     KEY_AZURE,
     KEY_GATEWAY,

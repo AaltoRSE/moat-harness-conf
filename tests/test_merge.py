@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from moat_install.merge import deep_merge
+from moat_harness_conf.merge import deep_merge
 
 
 def test_replaces_scalars() -> None:

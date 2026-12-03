@@ -10,10 +10,10 @@ from typing import Iterator, Tuple
 
 import pytest
 
-import moat_install.cli as cli_module
-import moat_install.httpcheck as httpcheck_module
-from moat_install.adapters._base import ProviderSelection
-from moat_install.providers import (
+import moat_harness_conf.cli as cli_module
+import moat_harness_conf.httpcheck as httpcheck_module
+from moat_harness_conf.adapters._base import ProviderSelection
+from moat_harness_conf.providers import (
     ModelInfo,
     ProviderRegistry,
     load_provider_specification,
@@ -100,7 +100,7 @@ def write_spec(path: Path, spec: dict = TEST_SPEC) -> Path:
     return path
 
 
-#: A provider specification without a model catalog: moat-install must
+#: A provider specification without a model catalog: moat-harness-conf must
 #: discover the models from GET {base_url}/models at run time. The key env
 #: var is the gateway one so the ``keys_env`` fixture covers it.
 DISCOVERY_SPEC = {
@@ -127,20 +127,20 @@ def registry(tmp_path_factory: pytest.TempPathFactory) -> ProviderRegistry:
 @pytest.fixture(autouse=True)
 def _isolate_home_base_env(monkeypatch: pytest.MonkeyPatch) -> None:
     """Hermetic resolution: no test inherits a developer's home-base override."""
-    monkeypatch.delenv("MOAT_INSTALL_HOME_BASE", raising=False)
+    monkeypatch.delenv("MOAT_HARNESS_CONF_HOME_BASE", raising=False)
 
 
 @pytest.fixture(autouse=True)
 def _reset_logging() -> Iterator[None]:
     """Reset package-logging state after every test.
 
-    ``cli.run()`` installs a stderr handler on the ``moat_install`` logger; a
+    ``cli.run()`` installs a stderr handler on the ``moat_harness_conf`` logger; a
     handler bound to a finished capture stream must not leak into later tests.
     Production never needs this: ``setup_logging`` replaces its handler on
     every run.
     """
     yield
-    pkg = logging.getLogger("moat_install")
+    pkg = logging.getLogger("moat_harness_conf")
     for handler in list(pkg.handlers):
         pkg.removeHandler(handler)
     pkg.setLevel(logging.NOTSET)
@@ -271,7 +271,7 @@ def assert_no_secret_outside_env_file(home: Path, *keys: str, exempt: tuple = ()
     ``exempt`` lists (path, key) pairs that are allowed to contain the key
     (e.g. cline's providers.json azure header in literal-key mode).
     """
-    env_file = home / ".config/moat-install/env.sh"
+    env_file = home / ".config/moat-harness-conf/env.sh"
     for key in keys:
         for path in home.rglob("*"):
             if not path.is_file() or path == env_file:

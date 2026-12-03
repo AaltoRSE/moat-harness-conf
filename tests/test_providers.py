@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from moat_install.providers import (
+from moat_harness_conf.providers import (
     AUTH_BEARER,
     AUTH_HEADER,
     SPEC_ENV_VAR,
@@ -31,7 +31,7 @@ def test_loads_both_profiles_in_file_order(tmp_path: Path, registry) -> None:
 
 
 def test_spec_env_var_name() -> None:
-    assert SPEC_ENV_VAR == "MOAT_INSTALL_PROVIDERS"
+    assert SPEC_ENV_VAR == "MOAT_HARNESS_CONF_PROVIDERS"
 
 
 def test_default_model_is_in_catalog(tmp_path: Path, registry) -> None:

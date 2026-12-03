@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from moat_install.adapters._base import ProviderSelection
-from moat_install.adapters.goose import GooseAdapter
-from moat_install.providers import ProviderRegistry
+from moat_harness_conf.adapters._base import ProviderSelection
+from moat_harness_conf.adapters.goose import GooseAdapter
+from moat_harness_conf.providers import ProviderRegistry
 from tests.conftest import KEY_AZURE, KEY_GATEWAY, assert_no_secret_outside_env_file
 
 

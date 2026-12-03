@@ -1,4 +1,4 @@
-"""moat-install: configure agentic coding harnesses for LLM providers.
+"""moat-harness-conf: configure agentic coding harnesses for LLM providers.
 
 One command configures any subset of supported harnesses ("codex", "claude",
 "cline", "opencode", "pi", "oh-my-pi", "aider", "goose") to talk to one or

@@ -213,7 +213,7 @@ def _post_messages_probe(
     """
     body = json.dumps(
         {
-            "model": profile.default_model or "moat-install-probe",
+            "model": profile.default_model or "moat-harness-conf-probe",
             "max_tokens": 1,
             "messages": [{"role": "user", "content": "ping"}],
         }

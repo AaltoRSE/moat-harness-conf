@@ -6,9 +6,9 @@ import json
 from dataclasses import replace
 from pathlib import Path
 
-from moat_install.adapters._base import ProviderSelection
-from moat_install.adapters.claude import ClaudeAdapter, heuristic_anthropic_base_url
-from moat_install.providers import ProviderRegistry
+from moat_harness_conf.adapters._base import ProviderSelection
+from moat_harness_conf.adapters.claude import ClaudeAdapter, heuristic_anthropic_base_url
+from moat_harness_conf.providers import ProviderRegistry
 from tests.conftest import (
     KEY_AZURE,
     KEY_GATEWAY,

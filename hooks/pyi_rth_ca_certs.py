@@ -9,7 +9,7 @@ TLS validation works on hosts without a system CA store (e.g. minimal
 containers). An ``SSL_CERT_FILE`` already present in the environment is left
 untouched.
 
-The source package stays stdlib-only (``moat_install.httpcheck`` uses
+The source package stays stdlib-only (``moat_harness_conf.httpcheck`` uses
 ``urllib``); ``certifi`` is needed only in the build environment (dev
 dependency group) and inside the frozen binary.
 """

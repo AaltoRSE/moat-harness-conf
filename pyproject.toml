@@ -3,7 +3,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "moat-install"
+name = "moat-harness-conf"
 version = "0.2.2"
 description = "Configure agentic coding harnesses to use LLM providers defined in a provider specification file."
 readme = "README.md"
@@ -13,13 +13,13 @@ authors = [{ name = "Aalto SciComp" }]
 dependencies = ["tomlkit>=0.11", "ruamel.yaml>=0.17"]
 
 [project.scripts]
-moat-install = "moat_install.cli:main"
+moat-harness-conf = "moat_harness_conf.cli:main"
 
 [dependency-groups]
 dev = ["pytest>=7", "ruff>=0.4", "pyinstaller>=6", "certifi"]  # certifi: build-time only (frozen-binary CA bundle)
 
 [tool.hatch.build.targets.wheel]
-packages = ["moat_install"]
+packages = ["moat_harness_conf"]
 
 [tool.ruff]
 line-length = 100
@@ -35,7 +35,7 @@ testpaths = ["tests"]
 addopts = "-q"
 
 [tool.pyright]
-include = ["moat_install", "tests"]
+include = ["moat_harness_conf", "tests"]
 venvPath = "."
 venv = ".venv"
 pythonVersion = "3.9"

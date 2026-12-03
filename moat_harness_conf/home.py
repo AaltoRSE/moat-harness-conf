@@ -25,20 +25,20 @@ from .providers import ProviderProfile
 #: env-file / rc-file / backup write at DEBUG level.
 logger = get_logger(__name__)
 
-ENV_DIR = ".config/moat-install"
+ENV_DIR = ".config/moat-harness-conf"
 ENV_FILE_NAME = "env.sh"
-RC_GUARD_BEGIN = "# >>> moat-install >>>"
-RC_GUARD_END = "# <<< moat-install <<<"
-RC_SOURCE_LINE = '. "$HOME/.config/moat-install/env.sh"'
+RC_GUARD_BEGIN = "# >>> moat-harness-conf >>>"
+RC_GUARD_END = "# <<< moat-harness-conf <<<"
+RC_SOURCE_LINE = '. "$HOME/.config/moat-harness-conf/env.sh"'
 RC_FILES: Tuple[str, ...] = (".bashrc", ".zshrc")
 
 #: Environment variable consulted for the default home base (after the
 #: ``--home-base`` / ``--init-home-dir`` flags). Its value is used directly
 #: as the home base directory.
-ENV_BASE_VAR = "MOAT_INSTALL_HOME_BASE"
+ENV_BASE_VAR = "MOAT_HARNESS_CONF_HOME_BASE"
 
 #: Header line written at the top of the managed env file.
-_ENV_FILE_HEADER = "# Managed by moat-install — API keys for institutional LLM providers."
+_ENV_FILE_HEADER = "# Managed by moat-harness-conf — API keys for institutional LLM providers."
 
 
 def mask_key(key: Optional[str]) -> str:
@@ -75,10 +75,10 @@ def resolve_home_base(
     """Resolve the home base directory.
 
     Precedence: ``--home-base`` → ``--init-home-dir`` (real ``$HOME``) →
-    ``$MOAT_INSTALL_HOME_BASE`` → interactive prompt for the path.
+    ``$MOAT_HARNESS_CONF_HOME_BASE`` → interactive prompt for the path.
 
     Raises ``RuntimeError`` if nothing can be resolved (non-interactive stdin
-    and ``$MOAT_INSTALL_HOME_BASE`` unset).
+    and ``$MOAT_HARNESS_CONF_HOME_BASE`` unset).
     """
     if home_base_flag:
         base = Path(home_base_flag).expanduser()

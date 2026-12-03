@@ -1,6 +1,6 @@
-# AGENTS.md — moat-install
+# AGENTS.md — moat-harness-conf
 
-Instructions for an implementing agent working on **moat-install**: a Python
+Instructions for an implementing agent working on **moat-harness-conf**: a Python
 CLI that configures agentic coding harnesses ("harnesses") to talk to one or
 more LLM providers ("profiles") defined in a **provider specification file**
 (§5), given API keys.
@@ -57,36 +57,36 @@ Design every write from that perspective:
 
 ## 3. CLI specification
 
-The `moat-install` command is provided via pyproject.toml `[project.scripts]`:
+The `moat-harness-conf` command is provided via pyproject.toml `[project.scripts]`:
 
 ```toml
 [project.scripts]
-moat-install = "moat_install.cli:main"
+moat-harness-conf = "moat_harness_conf.cli:main"
 ```
 
 All CLI code (argument parsing, orchestration, exit codes) lives in
-`moat_install/cli.py` (`run()` returns the exit code, `main()` wraps it in
-`sys.exit`); `moat_install/__main__.py` is a thin delegator so
-`python -m moat_install` also works from a source checkout.
+`moat_harness_conf/cli.py` (`run()` returns the exit code, `main()` wraps it in
+`sys.exit`); `moat_harness_conf/__main__.py` is a thin delegator so
+`python -m moat_harness_conf` also works from a source checkout.
 
 ```
-moat-install [--provider-specification=PATH] [--provider=NAME[,NAME…]]
+moat-harness-conf [--provider-specification=PATH] [--provider=NAME[,NAME…]]
              [--harness=NAME[,NAME…]] [--init-home-dir] [--home-base=PATH]
              [--no-verify] [--dry-run] [--verbose] [--debug] [--version] [--help]
 ```
 
 | Flag | Semantics |
 |---|---|
-| `--provider-specification PATH` | Path to the JSON provider specification (§5). Wins over the `MOAT_INSTALL_PROVIDERS` environment variable. Missing/invalid file → usage error (exit 1). |
+| `--provider-specification PATH` | Path to the JSON provider specification (§5). Wins over the `MOAT_HARNESS_CONF_PROVIDERS` environment variable. Missing/invalid file → usage error (exit 1). |
 | `--provider` | Comma-separated subset of the providers defined in the specification. Default: all, in specification order. Order matters (see §5 default-model rule). Unknown name → usage error listing the valid names from the specification. |
 | `--harness` | Comma-separated subset of `aider,claude,cline,codex,goose,oh-my-pi,opencode,pi`. Default: all eight. Validated against the adapter registry. |
 | `--init-home-dir` | Use the user's real `$HOME` as home base — i.e. configure the host home for running harnesses directly on the host instead of inside containers. Host mode also disables container-mode sandbox relaxation (Codex `sandbox_mode`; §7/§8). |
-| `--home-base PATH` | Explicit home base; wins over `$MOAT_INSTALL_HOME_BASE` and over `--init-home-dir`. |
+| `--home-base PATH` | Explicit home base; wins over `$MOAT_HARNESS_CONF_HOME_BASE` and over `--init-home-dir`. |
 | `--no-verify` | Skip the `/models` endpoint validation and the Anthropic messages probe (§8). Does not skip model discovery (§5): a discovery-mode provider still needs the endpoint for its catalog, falling back to a spec'd `default_model` alone if discovery fails. |
 | `--dry-run` | Perform everything except writes: resolve paths, collect keys, run validation, run every adapter in dry-run mode (they load/merge but write nothing), and print the plan (home base; with `--verbose` also the masked env-file entries and the rc-file plan). Would-create/would-update statuses follow the `--verbose` rules. |
 | `--verbose` | Print the full summary table (per harness × provider statuses, files, key mode, backups, parse check), warnings, manual-action notes, and the resolution plan (masked env-file entries, rc-file plan). Default output is the brief summary (§11). |
-| `--debug` | Verbose trace of every decision: path resolution, merge steps, HTTP calls, file creation, backups, rc-file edits. Emitted through Python `logging` at DEBUG level on the `moat_install` logger (see §11 Logging); **all secrets must be masked** in debug output. |
-| `--version` | Print the version string (`moat-install <version>`) and exit 0. Resolved from the installed distribution metadata, falling back to `moat_install.__version__` when unavailable. |
+| `--debug` | Verbose trace of every decision: path resolution, merge steps, HTTP calls, file creation, backups, rc-file edits. Emitted through Python `logging` at DEBUG level on the `moat_harness_conf` logger (see §11 Logging); **all secrets must be masked** in debug output. |
+| `--version` | Print the version string (`moat-harness-conf <version>`) and exit 0. Resolved from the installed distribution metadata, falling back to `moat_harness_conf.__version__` when unavailable. |
 
 ### Key input rules
 
@@ -104,7 +104,7 @@ moat-install [--provider-specification=PATH] [--provider=NAME[,NAME…]]
 - **Never** accept keys as flags/positional args. There is no `--key` option; do not add one.
 - Keys must never appear in logs, debug output, error messages, or the summary —
   they are masked **fully** as `***` (no key material, not even last characters;
-  `moat_install.home.mask_key` is the single masking helper).
+  `moat_harness_conf.home.mask_key` is the single masking helper).
 
 ### Exit codes
 
@@ -118,8 +118,8 @@ moat-install [--provider-specification=PATH] [--provider=NAME[,NAME…]]
 
 ## 4. Home base resolution
 
-Resolve in this order (`moat_install.home.resolve_home_base`): `--home-base` →
-`--init-home-dir` (`$HOME`) → `$MOAT_INSTALL_HOME_BASE` → if it is unset,
+Resolve in this order (`moat_harness_conf.home.resolve_home_base`): `--home-base` →
+`--init-home-dir` (`$HOME`) → `$MOAT_HARNESS_CONF_HOME_BASE` → if it is unset,
 interactively prompt for the path (only when stdin is a TTY; otherwise a
 usage error).
 
@@ -130,7 +130,7 @@ usage error).
   runtime (§1), so the standard global locations relative to the base are
   exactly what the harnesses will read.
 - **User-facing output:** every run starts with a fixed ASCII-art banner
-  (`moat_install.cli._BANNER`) and a short description of what the tool does,
+  (`moat_harness_conf.cli._BANNER`) and a short description of what the tool does,
   including the empty-key-skip rule — purely presentational. The resolved home
   base is then announced (`Home base: …`) **before** the API-key prompts, so
   the user knows where the configuration will be written before entering any
@@ -149,14 +149,14 @@ usage error).
   host — at container runtime these are the `$HOME` startup files the harnesses'
   shells read.
 
-## 5. Provider specification (`moat_install/providers.py`)
+## 5. Provider specification (`moat_harness_conf/providers.py`)
 
 Provider facts are **not hard-coded** in the code base. They are read from a
 JSON **provider specification file**, located via (in order of precedence,
-`moat_install.cli.resolve_specification_path`):
+`moat_harness_conf.cli.resolve_specification_path`):
 
 1. `--provider-specification PATH`
-2. the `MOAT_INSTALL_PROVIDERS` environment variable
+2. the `MOAT_HARNESS_CONF_PROVIDERS` environment variable
 3. neither set → usage error (exit 1) with a remedy message
 
 `load_provider_specification(path)` parses and strictly validates the file and
@@ -172,7 +172,7 @@ key (surfaced as exit code 1).
 
 **Discovery mode:** a provider may omit `models` (and `default_model`) — its
 catalog is then not known at load time (`ProviderProfile.needs_discovery`).
-After the keys are collected, `moat-install` queries `GET {base_url}/models`
+After the keys are collected, `moat-harness-conf` queries `GET {base_url}/models`
 with the key (`httpcheck.discover_models`) and builds the catalog from the
 response: model ids from `id` (fallbacks `model`/`name`), `display_name` when
 offered, and context/output limits under their common spellings
@@ -266,10 +266,10 @@ reported as manual-action notes (§7).
 ├── .pre-commit-config.yaml
 ├── .secrets.baseline       # detect-secrets baseline used by the pre-commit hook (tracked)
 ├── .gitignore
-├── moat_install/
+├── moat_harness_conf/
 │   ├── __init__.py
 │   ├── cli.py              # CLI parsing, orchestration, exit codes (the [project.scripts] target)
-│   ├── __main__.py         # thin delegator to cli.main() → python -m moat_install
+│   ├── __main__.py         # thin delegator to cli.main() → python -m moat_harness_conf
 │   ├── providers.py        # §5 spec-file loading/validation + profile dataclasses
 │   ├── home.py             # home-base resolution, managed env file (incl. aliases), rc source lines, mask_key
 │   ├── httpcheck.py        # /models validation + model discovery + Anthropic messages probe (stdlib urllib; no requests)
@@ -437,7 +437,7 @@ Each adapter declares its key mode (see the table in §7):
   key, chmods the file 0600, and the report/summary flags the file as
   containing a plaintext secret (`mixed` when a harness uses both modes).
 
-**Managed env file:** `<base>/.config/moat-install/env.sh` with `export
+**Managed env file:** `<base>/.config/moat-harness-conf/env.sh` with `export
 VAR=value` lines for each selected provider's key, plus **derived aliases** —
 double-quoted exports referencing managed variables, e.g.
 `export OPENAI_API_KEY="$LLM_GATEWAY_KEY"` — for harnesses that resolve
@@ -457,9 +457,9 @@ under home base (create if absent) — at container runtime these are the `$HOME
 startup files (§1):
 
 ```
-# >>> moat-install >>>
-. "$HOME/.config/moat-install/env.sh"
-# <<< moat-install <<<
+# >>> moat-harness-conf >>>
+. "$HOME/.config/moat-harness-conf/env.sh"
+# <<< moat-harness-conf <<<
 ```
 
 The `$HOME`-relative source line is correct in both contexts: on the host and
@@ -489,21 +489,21 @@ The project is a proper installable package so end users can install it with
 - `pyproject.toml` carries full project metadata: `name`, `version`,
   `requires-python = ">=3.9"`, `dependencies = ["tomlkit>=0.11",
   "ruamel.yaml>=0.17"]` (loose pins), and `[project.scripts]` per §3. Build
-  backend: hatchling (auto-discovers the `moat_install` package; no manifests
+  backend: hatchling (auto-discovers the `moat_harness_conf` package; no manifests
   to maintain).
 - User installation: `pipx install <path-or-git-url>` — pipx creates an isolated
-  venv, resolves the dependencies automatically, and puts `moat-install` on
+  venv, resolves the dependencies automatically, and puts `moat-harness-conf` on
   PATH. Verify the packaging during development with `uv tool install .` (or
   `pipx install .` / `pip install -e .` in a dev venv) followed by
-  `moat-install --help`.
+  `moat-harness-conf --help`.
 - Development dependencies live in the `dev` dependency group (PEP 735;
   `pytest`, `ruff`, `pyinstaller`, plus `certifi` — build-time only, bundled
   into the frozen binary for TLS, see the freeze bullet below): `pip install
   -e . --group dev` (or `uv pip install -e . --group dev`).
 - Distribution for machines without pip/pipx: freeze a single-file executable
-  with PyInstaller (`pyinstaller --onefile --name moat-install
+  with PyInstaller (`pyinstaller --onefile --name moat-harness-conf
   --hiddenimport certifi --runtime-hook=hooks/pyi_rth_ca_certs.py
-  moat_install/__main__.py`). **Linux builds must run in an old-glibc
+  moat_harness_conf/__main__.py`). **Linux builds must run in an old-glibc
   container** — PyInstaller bundles `libpython` from the build interpreter,
   and that library records the newest versioned glibc symbols it references,
   so a binary built on a newer host fails on older glibc (`GLIBC_2.35 not
@@ -530,7 +530,7 @@ The project is a proper installable package so end users can install it with
   they are normally guaranteed; keep the startup import check anyway as a
   safety net for source checkouts. If `tomlkit` or `ruamel.yaml` is missing,
   print a clear warning with the exact remedy (e.g. `pipx reinstall
-  moat-install` / `pip install tomlkit ruamel.yaml`) and **exit with code 2**.
+  moat-harness-conf` / `pip install tomlkit ruamel.yaml`) and **exit with code 2**.
 - No other third-party runtime deps (HTTP via stdlib `urllib`; YAML via
   `ruamel.yaml` because aider and goose need comment-preserving merges —
   justified in `adapters/_yaml.py` and both adapters' docstrings).
@@ -553,14 +553,14 @@ The project is a proper installable package so end users can install it with
   `pre-commit run --all-files` (ruff check, ruff format, pyright, hooks above).
 - **Logging:** all debugging output goes through Python's `logging` module —
   never `print()` to stderr. Each module creates its logger once with
-  `get_logger(__name__)` from `moat_install.logging_setup`; adapters get a
-  per-harness child logger (`self.log`, e.g. `moat_install.adapters.pi`).
+  `get_logger(__name__)` from `moat_harness_conf.logging_setup`; adapters get a
+  per-harness child logger (`self.log`, e.g. `moat_harness_conf.adapters.pi`).
   `cli.run()` calls `setup_logging(args.debug)` once per run: `--debug` sets
-  the `moat_install` logger to DEBUG (records prefixed `[debug] ` on stderr);
+  the `moat_harness_conf` logger to DEBUG (records prefixed `[debug] ` on stderr);
   without it the level is WARNING and debug records are dropped. File
   creation, backups, chmods, HTTP connections (method/URL/timeout/auth style —
   never headers), env/rc writes, and merge decisions are all DEBUG-traced.
-  Secrets must never appear in log messages; `moat_install.home.mask_key` is
+  Secrets must never appear in log messages; `moat_harness_conf.home.mask_key` is
   the single masking helper, guarded by tests (`test_debug_masks_secrets`,
   `tests/test_logging_setup.py`).
 - **Tests:** `pytest`, no network (mock `httpcheck` via the `mock_validate`
@@ -596,7 +596,7 @@ The project is a proper installable package so end users can install it with
 
 ## 12. Adding a harness or provider
 
-1. **New harness:** add `moat_install/adapters/<name>.py` (subclass `Adapter`,
+1. **New harness:** add `moat_harness_conf/adapters/<name>.py` (subclass `Adapter`,
    set `name`, implement `run()`, declare `env_aliases` if it reads
    ecosystem-standard variables), document the verified config mechanism in the
    module docstring, register it in `adapters/__init__.py`, add

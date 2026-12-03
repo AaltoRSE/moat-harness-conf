@@ -10,20 +10,20 @@ from pathlib import Path
 import pytest
 import tomlkit
 
-import moat_install.cli as cli
-from moat_install.cli import run
+import moat_harness_conf.cli as cli
+from moat_harness_conf.cli import run
 from tests.conftest import KEY_AZURE, KEY_GATEWAY, write_spec
 
 
 @pytest.fixture(autouse=True)
 def spec_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """Point $MOAT_INSTALL_PROVIDERS at a spec file for every test.
+    """Point $MOAT_HARNESS_CONF_PROVIDERS at a spec file for every test.
 
     Tests that exercise --provider-specification precedence monkeypatch this
     env var away (delenv) and pass the flag instead.
     """
     path = write_spec(tmp_path / "providers.json")
-    monkeypatch.setenv("MOAT_INSTALL_PROVIDERS", str(path))
+    monkeypatch.setenv("MOAT_HARNESS_CONF_PROVIDERS", str(path))
     return path
 
 
@@ -63,8 +63,8 @@ def test_version_flag_prints_and_exits_0(capsys) -> None:
     assert excinfo.value.code == 0
     out = capsys.readouterr().out
     # Like --help, --version is handled by argparse after the startup banner.
-    assert "m o a t - i n s t a l l" in out
-    assert re.search(r"moat-install \d+\.\d+\.\d+", out)
+    assert "m o a t - h a r n e s s - c o n f" in out
+    assert re.search(r"moat-harness-conf \d+\.\d+\.\d+", out)
 
 
 def test_missing_env_non_tty_exits_1(monkeypatch: pytest.MonkeyPatch, home_base) -> None:
@@ -81,7 +81,7 @@ def test_prompt_fallback(monkeypatch: pytest.MonkeyPatch, home_base) -> None:
     monkeypatch.setattr(cli.sys.stdin, "isatty", lambda: True)
     rc = run(["--home-base", str(home_base), "--no-verify", "--provider", "llm-gateway"])
     assert rc == 0
-    env_file = home_base / ".config/moat-install/env.sh"
+    env_file = home_base / ".config/moat-harness-conf/env.sh"
     assert f"export LLM_GATEWAY_KEY={KEY_GATEWAY}" in env_file.read_text("utf-8")
 
 
@@ -107,7 +107,7 @@ def test_startup_banner_printed(keys_env, home_base, mock_validate, capsys) -> N
     rc = run(["--home-base", str(home_base), "--harness", "pi"])
     assert rc == 0
     out = capsys.readouterr().out
-    assert "m o a t - i n s t a l l" in out
+    assert "m o a t - h a r n e s s - c o n f" in out
     assert "Leave a key" in out  # empty-key hint in the startup description
     assert "skip that provider" in out
 
@@ -127,7 +127,7 @@ def test_empty_prompt_skips_all_providers(
     assert "no API key entered" in out
     assert "re-run" in out
     assert not (home_base / ".pi").exists()
-    assert not (home_base / ".config/moat-install/env.sh").exists()
+    assert not (home_base / ".config/moat-harness-conf/env.sh").exists()
 
 
 def test_empty_prompt_skips_only_that_provider(
@@ -148,7 +148,7 @@ def test_empty_prompt_skips_only_that_provider(
     doc = (home_base / ".pi/agent/models.json").read_text("utf-8")
     assert "llm-gateway" in doc
     assert "azure" not in doc
-    env_text = (home_base / ".config/moat-install/env.sh").read_text("utf-8")
+    env_text = (home_base / ".config/moat-harness-conf/env.sh").read_text("utf-8")
     assert f"export LLM_GATEWAY_KEY={KEY_GATEWAY}" in env_text
     assert "AZURE_APIM_KEY" not in env_text
 
@@ -170,7 +170,7 @@ def test_skipped_default_provider_promotes_next(
     doc = (home_base / ".pi/agent/models.json").read_text("utf-8")
     assert "azure" in doc
     assert "llm-gateway" not in doc
-    env_text = (home_base / ".config/moat-install/env.sh").read_text("utf-8")
+    env_text = (home_base / ".config/moat-harness-conf/env.sh").read_text("utf-8")
     assert 'export OPENAI_API_KEY="$AZURE_APIM_KEY"' in env_text
     assert "LLM_GATEWAY_KEY" not in env_text
 
@@ -324,7 +324,7 @@ def test_full_run_creates_everything(keys_env, home_base, mock_validate, capsys)
         home_base / ".aider.conf.yml",
         home_base / ".config/goose/config.yaml",
         home_base / ".cline/data/settings/providers.json",
-        home_base / ".config/moat-install/env.sh",
+        home_base / ".config/moat-harness-conf/env.sh",
         home_base / ".bashrc",
         home_base / ".zshrc",
     ]
@@ -338,7 +338,7 @@ def test_full_run_creates_everything(keys_env, home_base, mock_validate, capsys)
     assert codex_doc["features"]["daemon_auto_start"] is False
 
     # env file has exactly both keys plus derived aliases
-    env_text = (home_base / ".config/moat-install/env.sh").read_text("utf-8")
+    env_text = (home_base / ".config/moat-harness-conf/env.sh").read_text("utf-8")
     assert f"export LLM_GATEWAY_KEY={KEY_GATEWAY}" in env_text
     assert f"export AZURE_APIM_KEY={KEY_AZURE}" in env_text
     assert 'export OPENAI_API_KEY="$LLM_GATEWAY_KEY"' in env_text
@@ -347,8 +347,8 @@ def test_full_run_creates_everything(keys_env, home_base, mock_validate, capsys)
     # rc files source the env file exactly once, guarded
     for rc_name in (".bashrc", ".zshrc"):
         text = (home_base / rc_name).read_text("utf-8")
-        assert text.count("# >>> moat-install >>>") == 1
-        assert '. "$HOME/.config/moat-install/env.sh"' in text
+        assert text.count("# >>> moat-harness-conf >>>") == 1
+        assert '. "$HOME/.config/moat-harness-conf/env.sh"' in text
 
     # summary mentions every harness; outside the startup banner (which
     # deliberately mentions the moat container runner) there is no
@@ -404,11 +404,11 @@ def test_init_home_dir_no_codex_sandbox_grant(
 
 @pytest.fixture
 def discovery_spec_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """Point $MOAT_INSTALL_PROVIDERS at a catalog-less (discovery) spec."""
+    """Point $MOAT_HARNESS_CONF_PROVIDERS at a catalog-less (discovery) spec."""
     from tests.conftest import DISCOVERY_SPEC
 
     path = write_spec(tmp_path / "providers-discovery.json", DISCOVERY_SPEC)
-    monkeypatch.setenv("MOAT_INSTALL_PROVIDERS", str(path))
+    monkeypatch.setenv("MOAT_HARNESS_CONF_PROVIDERS", str(path))
     return path
 
 
@@ -448,7 +448,7 @@ def test_discovery_configures_discovered_models(
     config_toml = (home_base / ".codex/config.toml").read_text("utf-8")
     assert 'model = "discovered-model-1"' in config_toml
 
-    env_text = (home_base / ".config/moat-install/env.sh").read_text("utf-8")
+    env_text = (home_base / ".config/moat-harness-conf/env.sh").read_text("utf-8")
     assert f"export LLM_GATEWAY_KEY={KEY_GATEWAY}" in env_text
 
 
@@ -461,7 +461,7 @@ def test_discovery_failure_exits_3(
     rc = run(["--home-base", str(home_base), "--harness", "pi"])
     assert rc == 3
     assert not (home_base / ".pi").exists()
-    assert not (home_base / ".config/moat-install/env.sh").exists()
+    assert not (home_base / ".config/moat-harness-conf/env.sh").exists()
 
 
 def test_discovery_failure_no_verify_falls_back_to_default_model(
@@ -473,7 +473,7 @@ def test_discovery_failure_no_verify_falls_back_to_default_model(
 
     spec = json.loads(json.dumps(DISCOVERY_SPEC))
     spec["providers"][0]["default_model"] = "known-good-model"
-    monkeypatch.setenv("MOAT_INSTALL_PROVIDERS", str(write_spec(discovery_spec_env, spec)))
+    monkeypatch.setenv("MOAT_HARNESS_CONF_PROVIDERS", str(write_spec(discovery_spec_env, spec)))
     _calls, outcomes = mock_discover
     outcomes.append((False, "discovery-gw: /models returned HTTP 500", (), ""))
     rc = run(["--home-base", str(home_base), "--harness", "pi", "--no-verify"])
@@ -606,7 +606,7 @@ def test_env_var_default_resolution(
     capsys,
 ) -> None:
     base = tmp_path / "moat-home"
-    monkeypatch.setenv("MOAT_INSTALL_HOME_BASE", str(base))
+    monkeypatch.setenv("MOAT_HARNESS_CONF_HOME_BASE", str(base))
     rc = run(["--harness", "pi", "--no-verify"])
     assert rc == 0
     assert (base / ".pi/agent/models.json").exists()
@@ -652,7 +652,7 @@ def test_missing_dependency_exits_2(
 def test_missing_specification_exits_1(
     keys_env, home_base, mock_validate, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.delenv("MOAT_INSTALL_PROVIDERS", raising=False)
+    monkeypatch.delenv("MOAT_HARNESS_CONF_PROVIDERS", raising=False)
     rc = run(["--home-base", str(home_base), "--no-verify"])
     assert rc == 1
     assert not (home_base / ".pi").exists()
@@ -685,7 +685,7 @@ def test_spec_env_var_used_without_flag(keys_env, home_base, mock_validate, spec
 def test_spec_file_missing_exits_1(
     keys_env, home_base, mock_validate, monkeypatch: pytest.MonkeyPatch, capsys
 ) -> None:
-    monkeypatch.setenv("MOAT_INSTALL_PROVIDERS", "/nonexistent/spec.json")
+    monkeypatch.setenv("MOAT_HARNESS_CONF_PROVIDERS", "/nonexistent/spec.json")
     rc = run(["--home-base", str(home_base), "--no-verify"])
     assert rc == 1
     assert "cannot read" in capsys.readouterr().err
@@ -793,7 +793,7 @@ def test_probe_skipped_with_no_verify(keys_env, home_base, mock_validate, mock_m
     # heuristic mapping: spec base_url's trailing /v1 stripped
     assert doc["env"]["ANTHROPIC_BASE_URL"] == "https://llm-gateway.example/api"
     # the alias is present in the env file (optimistic configuration)
-    env_text = (home_base / ".config/moat-install/env.sh").read_text("utf-8")
+    env_text = (home_base / ".config/moat-harness-conf/env.sh").read_text("utf-8")
     assert 'export ANTHROPIC_AUTH_TOKEN="$LLM_GATEWAY_KEY"' in env_text
 
 
@@ -819,7 +819,7 @@ def test_probe_failure_leaves_claude_unconfigured(
     # the pi config is still written
     assert (home_base / ".pi/agent/models.json").exists()
     # and the alias is omitted from the env file
-    env_text = (home_base / ".config/moat-install/env.sh").read_text("utf-8")
+    env_text = (home_base / ".config/moat-harness-conf/env.sh").read_text("utf-8")
     assert "ANTHROPIC_AUTH_TOKEN" not in env_text
 
 
@@ -833,7 +833,7 @@ def test_probe_supported_configures_derived_base_and_alias(
     env = doc["env"]
     assert env["ANTHROPIC_BASE_URL"] == "https://llm-gateway.example/api"
     assert env["ANTHROPIC_MODEL"] == "example-org/model-a"
-    env_text = (home_base / ".config/moat-install/env.sh").read_text("utf-8")
+    env_text = (home_base / ".config/moat-harness-conf/env.sh").read_text("utf-8")
     assert 'export ANTHROPIC_AUTH_TOKEN="$LLM_GATEWAY_KEY"' in env_text
     assert env_text.count(KEY_GATEWAY) == 1  # alias is a reference, not a copy
 

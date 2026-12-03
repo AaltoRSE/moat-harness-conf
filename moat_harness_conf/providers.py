@@ -5,7 +5,7 @@ Provider facts (base URLs, auth style, model catalogs, default models) are
 file located via, in order of precedence:
 
 1. ``--provider-specification PATH`` (CLI flag)
-2. the ``MOAT_INSTALL_PROVIDERS`` environment variable
+2. the ``MOAT_HARNESS_CONF_PROVIDERS`` environment variable
 
 Specification file format (JSON)::
 
@@ -69,7 +69,7 @@ AUTH_BEARER = "bearer"  # key sent as ``Authorization: Bearer <key>``
 AUTH_HEADER = "header"  # key sent via a custom header (see ``auth_header``)
 
 #: Environment variable holding the path to the provider specification file.
-SPEC_ENV_VAR = "MOAT_INSTALL_PROVIDERS"
+SPEC_ENV_VAR = "MOAT_HARNESS_CONF_PROVIDERS"
 
 #: Provider names become TOML/JSON/YAML keys in harness configs — keep them
 #: conservative.

@@ -5,8 +5,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from moat_install.adapters.oh_my_pi import OhMyPiAdapter
-from moat_install.providers import ProviderRegistry
+from moat_harness_conf.adapters.oh_my_pi import OhMyPiAdapter
+from moat_harness_conf.providers import ProviderRegistry
 from tests.conftest import KEY_GATEWAY, assert_no_secret_outside_env_file
 
 

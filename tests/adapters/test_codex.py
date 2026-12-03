@@ -8,9 +8,9 @@ from pathlib import Path
 
 import tomlkit
 
-from moat_install.adapters._base import ProviderSelection
-from moat_install.adapters.codex import CodexAdapter
-from moat_install.providers import ModelInfo, ProviderRegistry
+from moat_harness_conf.adapters._base import ProviderSelection
+from moat_harness_conf.adapters.codex import CodexAdapter
+from moat_harness_conf.providers import ModelInfo, ProviderRegistry
 from tests.conftest import (
     KEY_AZURE,
     KEY_GATEWAY,
