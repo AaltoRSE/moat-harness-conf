@@ -10,7 +10,14 @@ from email.message import Message
 
 import pytest
 
-from moat_install.httpcheck import auth_headers, check_provider, discover_models
+from moat_install.httpcheck import (
+    ANTHROPIC_VERSION,
+    anthropic_base_url_for,
+    auth_headers,
+    check_anthropic_messages,
+    check_provider,
+    discover_models,
+)
 from moat_install.providers import AUTH_BEARER, ProviderProfile
 
 SECRET = secrets.token_hex(24)
@@ -288,3 +295,128 @@ def test_discover_models_bare_array(monkeypatch: pytest.MonkeyPatch) -> None:
     assert ok
     assert [m.id for m in models] == ["m1"]
     assert default == "m1"
+
+
+# ----------------------------------------------------------------------
+# Anthropic messages API probe
+# ----------------------------------------------------------------------
+
+
+def test_messages_probe_success_on_base_messages(monkeypatch, registry) -> None:
+    """A /v1-suffixed base probes {base}/messages only, and it succeeds."""
+    seen = {}
+
+    def fake_urlopen(request, timeout=None):
+        seen["url"] = request.full_url
+        seen["method"] = request.get_method()
+        seen["auth"] = request.get_header("Authorization")
+        seen["version"] = request.get_header("Anthropic-version")
+        seen["body"] = request.data.decode("utf-8")
+        return FakeResponse(json.dumps({"id": "msg_1", "content": [{"type": "text"}]}))
+
+    ok, detail, messages_url = check_anthropic_messages(
+        registry.get("llm-gateway"), SECRET, urlopen_fn=fake_urlopen
+    )
+    assert ok
+    assert seen["url"] == "https://llm-gateway.example/api/v1/messages"
+    assert seen["method"] == "POST"
+    assert seen["auth"] == f"Bearer {SECRET}"
+    assert seen["version"] == ANTHROPIC_VERSION
+    body = json.loads(seen["body"])
+    assert body["model"] == registry.get("llm-gateway").default_model
+    assert body["max_tokens"] == 1
+    assert messages_url == "https://llm-gateway.example/api/v1/messages"
+    assert SECRET not in detail
+
+
+def test_messages_probe_falls_back_to_v1_messages(monkeypatch, registry) -> None:
+    """A base without /v1 tries {base}/messages, then {base}/v1/messages."""
+    profile = ProviderProfile(
+        name="bare",
+        base_url="https://bare.example",
+        api_key_env="BARE_KEY",
+        auth=AUTH_BEARER,
+        default_model="m1",
+    )
+    urls = []
+
+    def fake_urlopen(request, timeout=None):
+        urls.append(request.full_url)
+        if len(urls) == 1:
+            raise urllib.error.HTTPError(
+                request.full_url, 404, "Not Found", hdrs=Message(), fp=io.BytesIO(b"")
+            )
+        return FakeResponse(json.dumps({"id": "msg_1"}))
+
+    ok, _detail, messages_url = check_anthropic_messages(profile, SECRET, urlopen_fn=fake_urlopen)
+    assert ok
+    assert urls == ["https://bare.example/messages", "https://bare.example/v1/messages"]
+    assert messages_url == "https://bare.example/v1/messages"
+
+
+def test_messages_probe_no_route_anywhere(monkeypatch, registry) -> None:
+    def fake_urlopen(request, timeout=None):
+        raise urllib.error.HTTPError(
+            request.full_url, 404, "Not Found", hdrs=Message(), fp=io.BytesIO(b"")
+        )
+
+    ok, detail, messages_url = check_anthropic_messages(
+        registry.get("llm-gateway"), SECRET, urlopen_fn=fake_urlopen
+    )
+    assert not ok and messages_url == ""
+    assert "no Anthropic messages API" in detail
+    assert "404" in detail
+    assert SECRET not in detail
+
+
+def test_messages_probe_auth_rejected(monkeypatch, registry) -> None:
+    def fake_urlopen(request, timeout=None):
+        raise urllib.error.HTTPError(
+            request.full_url,
+            401,
+            "Unauthorized",
+            hdrs=Message(),
+            fp=io.BytesIO(b'{"error":{"type":"authentication_error"}}'),
+        )
+
+    ok, detail, _ = check_anthropic_messages(
+        registry.get("llm-gateway"), SECRET, urlopen_fn=fake_urlopen
+    )
+    assert not ok
+    assert "key was rejected" in detail
+    assert SECRET not in detail
+
+
+def test_messages_probe_unreachable_mentions_hint(monkeypatch, registry) -> None:
+    def fake_urlopen(request, timeout=None):
+        raise urllib.error.URLError("connection refused")
+
+    ok, detail, _ = check_anthropic_messages(
+        registry.get("llm-gateway"), SECRET, urlopen_fn=fake_urlopen
+    )
+    assert not ok
+    assert "connection refused" in detail
+    assert "VPN" in detail
+
+
+def test_messages_probe_custom_header_auth(monkeypatch, registry) -> None:
+    seen = {}
+
+    def fake_urlopen(request, timeout=None):
+        seen["auth"] = request.get_header("Ocp-apim-subscription-key")
+        return FakeResponse(json.dumps({"id": "msg_1"}))
+
+    ok, _detail, _url = check_anthropic_messages(
+        registry.get("azure"), SECRET, urlopen_fn=fake_urlopen
+    )
+    assert ok
+    assert seen["auth"] == SECRET
+
+
+def test_anthropic_base_url_for_suffix_derivation() -> None:
+    assert anthropic_base_url_for("https://gw.example/api/v1/messages") == (
+        "https://gw.example/api"
+    )
+    assert anthropic_base_url_for("https://gw.example/v1/messages") == "https://gw.example"
+    assert anthropic_base_url_for("https://gw.example/api/messages") is None
+    assert anthropic_base_url_for("") is None

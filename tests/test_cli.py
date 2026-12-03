@@ -549,7 +549,7 @@ def test_default_output_is_brief(keys_env, home_base, mock_validate, capsys) -> 
     assert f"{home_base}/.zshrc: created" in out
     env_line = next(line for line in out.splitlines() if line.startswith("env file:"))
     assert "created" in env_line
-    assert "sets LLM_GATEWAY_KEY, AZURE_APIM_KEY, OPENAI_API_KEY" in env_line
+    assert "sets LLM_GATEWAY_KEY, AZURE_APIM_KEY, ANTHROPIC_AUTH_TOKEN, OPENAI_API_KEY" in env_line
 
 
 def test_verbose_output_shows_full_details(keys_env, home_base, mock_validate, capsys) -> None:
@@ -733,3 +733,117 @@ def test_spec_order_defines_default(
     assert "azure" in out
     doc = (home_base / ".pi/agent/models.json").read_text("utf-8")
     assert doc.index('"azure"') < doc.index('"llm-gateway"')
+
+
+# ----------------------------------------------------------------------
+# Anthropic messages probe (claude's protocol)
+# ----------------------------------------------------------------------
+
+
+def test_probe_runs_once_per_provider_before_validation(
+    keys_env, home_base, mock_validate, mock_messages, monkeypatch, capsys
+) -> None:
+    """The probe runs once per provider, after discovery and before /models
+    validation (the plan depends on its result via the claude env alias)."""
+    order: list = []
+    probe_calls, _ = mock_messages
+    validate_calls, _ = mock_validate
+
+    real_probe = cli.check_anthropic_messages
+    real_check = cli.check_provider
+
+    def wrapped_probe(profile, key, **kwargs):
+        order.append(("probe", profile.name))
+        return real_probe(profile, key, **kwargs)
+
+    def wrapped_check(profile, key, **kwargs):
+        order.append(("validate", profile.name))
+        return real_check(profile, key, **kwargs)
+
+    monkeypatch.setattr(cli, "check_anthropic_messages", wrapped_probe)
+    monkeypatch.setattr(cli, "check_provider", wrapped_check)
+
+    rc = run(["--home-base", str(home_base), *ALL_HARNESSES])
+    assert rc == 0
+    assert sorted(name for name, _ in probe_calls) == ["azure", "llm-gateway"]
+    assert sorted(name for name, _ in validate_calls) == ["azure", "llm-gateway"]
+    # both probes precede both validations
+    assert [kind for kind, _ in order] == ["probe", "probe", "validate", "validate"]
+    out = capsys.readouterr().out
+    assert "anthropic: llm-gateway: Anthropic messages API supported at" in out
+    assert "anthropic: azure: Anthropic messages API supported at" in out
+
+
+def test_probe_skipped_when_claude_not_selected(
+    keys_env, home_base, mock_validate, mock_messages
+) -> None:
+    rc = run(["--home-base", str(home_base), "--harness", "pi,opencode"])
+    assert rc == 0
+    calls, _ = mock_messages
+    assert calls == []
+
+
+def test_probe_skipped_with_no_verify(keys_env, home_base, mock_validate, mock_messages) -> None:
+    """--no-verify skips the probe; claude is configured optimistically."""
+    rc = run(["--home-base", str(home_base), "--harness", "claude", "--no-verify"])
+    assert rc == 0
+    calls, _ = mock_messages
+    assert calls == []
+    doc = json.loads((home_base / ".claude/settings.json").read_text("utf-8"))
+    # heuristic mapping: spec base_url's trailing /v1 stripped
+    assert doc["env"]["ANTHROPIC_BASE_URL"] == "https://llm-gateway.example/api"
+    # the alias is present in the env file (optimistic configuration)
+    env_text = (home_base / ".config/moat-install/env.sh").read_text("utf-8")
+    assert 'export ANTHROPIC_AUTH_TOKEN="$LLM_GATEWAY_KEY"' in env_text
+
+
+def test_probe_failure_leaves_claude_unconfigured(
+    keys_env, home_base, mock_validate, mock_messages, capsys
+) -> None:
+    """A failed probe never fails the run — claude is just left unconfigured
+    and gets no ANTHROPIC_AUTH_TOKEN alias."""
+    _calls, outcomes = mock_messages
+    outcomes.append(
+        (
+            False,
+            "llm-gateway: no Anthropic messages API at "
+            "https://llm-gateway.example/api/v1/messages (HTTP 404)",
+            "",
+        )
+    )
+    rc = run(["--home-base", str(home_base), "--harness", "claude,pi"])
+    assert rc == 0
+    out = capsys.readouterr().out
+    assert "claude will not be configured for provider 'llm-gateway'" in out
+    assert (home_base / ".claude/settings.json").exists() is False
+    # the pi config is still written
+    assert (home_base / ".pi/agent/models.json").exists()
+    # and the alias is omitted from the env file
+    env_text = (home_base / ".config/moat-install/env.sh").read_text("utf-8")
+    assert "ANTHROPIC_AUTH_TOKEN" not in env_text
+
+
+def test_probe_supported_configures_derived_base_and_alias(
+    keys_env, home_base, mock_validate, mock_messages
+) -> None:
+    """A supported provider drives the derived base URL and the env alias."""
+    rc = run(["--home-base", str(home_base), "--harness", "claude"])
+    assert rc == 0
+    doc = json.loads((home_base / ".claude/settings.json").read_text("utf-8"))
+    env = doc["env"]
+    assert env["ANTHROPIC_BASE_URL"] == "https://llm-gateway.example/api"
+    assert env["ANTHROPIC_MODEL"] == "example-org/model-a"
+    env_text = (home_base / ".config/moat-install/env.sh").read_text("utf-8")
+    assert 'export ANTHROPIC_AUTH_TOKEN="$LLM_GATEWAY_KEY"' in env_text
+    assert env_text.count(KEY_GATEWAY) == 1  # alias is a reference, not a copy
+
+
+def test_verbose_plan_lists_probe_gated_alias(
+    keys_env, home_base, mock_validate, mock_messages, capsys
+) -> None:
+    """The verbose dry-run plan includes the ANTHROPIC_AUTH_TOKEN alias."""
+    rc = run(["--home-base", str(home_base), "--harness", "claude", "--dry-run", "--verbose"])
+    assert rc == 0
+    out = capsys.readouterr().out
+    assert "export ANTHROPIC_AUTH_TOKEN=<derived>" in out
+    assert KEY_GATEWAY not in out

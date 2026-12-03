@@ -82,7 +82,7 @@ moat-install [--provider-specification=PATH] [--provider=NAME[,NAME…]]
 | `--harness` | Comma-separated subset of `aider,claude,cline,codex,goose,oh-my-pi,opencode,pi`. Default: all eight. Validated against the adapter registry. |
 | `--init-home-dir` | Use the user's real `$HOME` as home base — i.e. configure the host home for running harnesses directly on the host instead of inside containers. Host mode also disables container-mode sandbox relaxation (Codex `sandbox_mode`; §7/§8). |
 | `--home-base PATH` | Explicit home base; wins over `$MOAT_INSTALL_HOME_BASE` and over `--init-home-dir`. |
-| `--no-verify` | Skip the `/models` endpoint validation. Does not skip model discovery (§5): a discovery-mode provider still needs the endpoint for its catalog, falling back to a spec'd `default_model` alone if discovery fails. |
+| `--no-verify` | Skip the `/models` endpoint validation and the Anthropic messages probe (§8). Does not skip model discovery (§5): a discovery-mode provider still needs the endpoint for its catalog, falling back to a spec'd `default_model` alone if discovery fails. |
 | `--dry-run` | Perform everything except writes: resolve paths, collect keys, run validation, run every adapter in dry-run mode (they load/merge but write nothing), and print the plan (home base; with `--verbose` also the masked env-file entries and the rc-file plan). Would-create/would-update statuses follow the `--verbose` rules. |
 | `--verbose` | Print the full summary table (per harness × provider statuses, files, key mode, backups, parse check), warnings, manual-action notes, and the resolution plan (masked env-file entries, rc-file plan). Default output is the brief summary (§11). |
 | `--debug` | Verbose trace of every decision: path resolution, merge steps, HTTP calls, file creation, backups, rc-file edits. Emitted through Python `logging` at DEBUG level on the `moat_install` logger (see §11 Logging); **all secrets must be masked** in debug output. |
@@ -272,7 +272,7 @@ reported as manual-action notes (§7).
 │   ├── __main__.py         # thin delegator to cli.main() → python -m moat_install
 │   ├── providers.py        # §5 spec-file loading/validation + profile dataclasses
 │   ├── home.py             # home-base resolution, managed env file (incl. aliases), rc source lines, mask_key
-│   ├── httpcheck.py        # /models validation + model discovery (stdlib urllib; no requests)
+│   ├── httpcheck.py        # /models validation + model discovery + Anthropic messages probe (stdlib urllib; no requests)
 │   ├── logging_setup.py    # logging standard: package logger, setup_logging(), get_logger()
 │   ├── reporting.py        # final summary table (statuses/files/key mode)
 │   ├── merge.py            # generic deep_merge + JSON/TOML load-serialize helpers
@@ -360,7 +360,7 @@ literal-key mode):
 | **oh-my-pi** | `.omp/agent/models.json` + `.omp/agent/settings.json` | pi fork; identical schema (incl. `settings.json` default selection) at the omp agent dir | env-ref |
 | **codex** | `.codex/config.toml` + per-provider catalogs `.codex/moat-models.json` (default) / `.codex/moat-models-<name>.json` + Profile-V2 overlays `.codex/<codex_profile>.config.toml` | `[model_providers.<id>]` (`wire_api = "responses"` for both profiles), `env_key`/`env_http_headers`; catalog JSON **derived at write time** per provider and referenced by bare filename — the codex catalog is process-global and provider-agnostic (verified codex-cli 0.172.0 + git source: `ModelInfo` has no `provider` field, `ThreadModelCatalog` binds one catalog to the active provider), so the default catalog holds only the default provider's models, and each provider gets a profile overlay (`model`, `model_provider`, `model_catalog_json`, `disable_response_storage`) so `codex -p <codex_profile>` switches provider and catalog together; catalog entries require `base_instructions` (legacy deserializer rejects entries without it) and `truncation_policy`, and carry only parsed `ModelInfo` fields (`shell_type` canonical `"unified_exec"`); legacy `profile = "<name>"` / `[profiles.<name>]` selectors in config.toml make `codex -p` refuse to start — warned about; conservative `approval_policy = "on-request"` only on create; `sandbox_mode = "danger-full-access"` only on create in container mode (moat is the sandbox; never set in host mode, where a previously written value is removed with a warning); `[features] daemon_auto_start = false` only when absent in container mode (no daemon auto-start inside the container; never set, never removed in host mode); `disable_response_storage = true` when the default provider's specification sets it and the key is absent | env-ref |
 | **opencode** | `.config/opencode/opencode.json` | `provider` (singular) map; `npm` package per API flavour; `options.baseURL` + `apiKey` as `{env:VAR}` (azure: `apiKey: ""` + `options.headers`); per-model `limit` blocks; top-level `model` = `<provider>/<model>` | env-ref |
-| **claude** | `.claude/settings.json` | `env` block; settings env **overrides** process env, so a stale `ANTHROPIC_AUTH_TOKEN` is removed (with warning) when delivering the token via the env file; one active endpoint — only the default provider is written | env-ref (gateway) / **literal** (azure: `ANTHROPIC_CUSTOM_HEADERS`, file chmod 0600) |
+| **claude** | `.claude/settings.json` | `env` block: `ANTHROPIC_BASE_URL` (the provider's working messages URL minus the `/v1/messages` suffix the client appends — for a spec base_url ending in `/v1` that is the base URL without the version segment), `ANTHROPIC_MODEL` (default selection's model); settings env **overrides** process env, so a stale `ANTHROPIC_AUTH_TOKEN` is removed (with warning) when delivering the token via the env file; one active endpoint — only the default provider is written, and only when the Anthropic messages probe (§8) succeeded or was skipped (`--no-verify` → optimistic base URL, trailing `/v1` stripped heuristically); a failed probe leaves the harness unconfigured with a manual note | env-ref (gateway; `ANTHROPIC_AUTH_TOKEN="$<api_key_env>"` alias) / **literal** (azure: `ANTHROPIC_CUSTOM_HEADERS`, file chmod 0600) |
 | **aider** | `.aider.conf.yml` | top-level `model: openai/<model-id>` + `openai-api-base` (openai-compatible flow); YAML merged with ruamel round-trip; single endpoint — default provider only | env-ref (`OPENAI_API_KEY` alias); azure default → warning (APIM header not expressible via env) |
 | **goose** | `.config/goose/config.yaml` | `active_provider: openai` + `providers.openai.{enabled, model, configured}` + `OPENAI_BASE_URL` (goose normalizes `/v1`-suffixed URLs); **keys never in config.yaml**; single active provider — default only | env-ref (`OPENAI_API_KEY` alias; azure also `OPENAI_CUSTOM_HEADERS` alias) |
 | **cline** | `.cline/data/settings/providers.json` | `{version: 1, lastUsedProvider, providers: {<instance>: {settings, updatedAt, tokenSource}}}`; both selected providers written as distinct `moat-<name>` instances (user instances preserved); built-in `openai-compatible` provider resolves `OPENAI_API_KEY` when no literal `apiKey` is stored; `updatedAt` only refreshed when settings actually change (idempotency) | env-ref (gateway) / **literal** (azure `headers`, file chmod 0600) → `mixed` when both |
@@ -374,10 +374,12 @@ literal-key mode):
   specific network or via VPN), skip that provider's
   configs, exit code 3 — unless `--no-verify`, in which case proceed with a
   warning. Respect `--dry-run` (validation allowed; writes forbidden). The
-  dry-run plan is printed **before** validation, so a failure never hides what
-  was already resolved. Validation runs on the host; containers inherit host
-  networking, so a passing check implies in-container reachability too
-  (network reachability requirements are deployment-specific).
+  dry-run plan is printed **before** validation (after discovery and the
+  Anthropic messages probe, whose results the plan's env-file entries
+  include), so a failure never hides what was already resolved. Validation
+  runs on the host; containers inherit host networking, so a passing check
+  implies in-container reachability too (network reachability requirements
+  are deployment-specific).
   *Known caveat:* the Azure APIM returns 404 for unknown/invalid-key requests
   (it hides routes), so `GET /v1/openai/models` may fail even with a valid key;
   the 404 error message explains this and points at `--no-verify`.
@@ -386,6 +388,22 @@ literal-key mode):
   as validation and no second call is made. A failed discovery aborts with
   exit code 3 regardless of `--no-verify`, unless a spec'd `default_model`
   allows the single-model fallback (see §5).
+- **Anthropic messages probe:** when claude is among the selected harnesses
+  and `--no-verify` is not given, each selected provider is probed once
+  (`httpcheck.check_anthropic_messages`) for the Anthropic messages API —
+  claude code's native protocol — at `POST {base_url}/messages` (and, when
+  `base_url` does not end in `/v1`, also `{base_url}/v1/messages`). The
+  probe sends a minimal real completion (`max_tokens: 1`, the provider's
+  default model) with the provider's auth style, so success proves endpoint,
+  key, and model routing end to end. It runs after model discovery (the
+  probe names the discovered default model) and before the `/models`
+  validation, and its result is stored on the provider profile
+  (`anthropic_messages`). A failed probe never fails the run: the claude
+  adapter simply leaves the harness unconfigured with a manual note, and no
+  `ANTHROPIC_AUTH_TOKEN` env alias is exported. With `--no-verify` the probe
+  is skipped and the claude adapter configures optimistically (base URL
+  derived heuristically from `base_url`, trailing `/v1` stripped) with a
+  note that the messages API was not verified.
 - **Idempotency:** running twice with the same inputs must not duplicate
   providers, models, rc source lines, env-file header lines, or backups.
   Unchanged files are detected by content comparison and not rewritten; the
@@ -423,8 +441,10 @@ Each adapter declares its key mode (see the table in §7):
 VAR=value` lines for each selected provider's key, plus **derived aliases** —
 double-quoted exports referencing managed variables, e.g.
 `export OPENAI_API_KEY="$LLM_GATEWAY_KEY"` — for harnesses that resolve
-ecosystem-standard variables (aider/goose/cline read `OPENAI_API_KEY`; goose
-with a header-auth default also needs
+ecosystem-standard variables (aider/goose/cline read `OPENAI_API_KEY`; claude
+reads `ANTHROPIC_AUTH_TOKEN` when its default provider is bearer-auth and the
+Anthropic messages probe did not rule it out; goose with a header-auth default
+also needs
 `OPENAI_CUSTOM_HEADERS="Ocp-Apim-Subscription-Key=$AZURE_APIM_KEY"`).
 Aliases expand at source time, so each key value is still persisted exactly
 once. (Deliberately *not* under `.config/moat/` — that directory name belongs
@@ -548,8 +568,8 @@ The project is a proper installable package so end users can install it with
   - `test_merge.py`: merge preserves unrelated keys/other providers; idempotent re-merge; moat entry updated in place.
   - Per-adapter (`tests/adapters/test_<name>.py`): fixture of a pre-existing config → assert merged output parses, preserves comments/unrelated settings, and contains expected provider/models/default; fresh home → created-from-scratch output matches the expected shape; idempotent second run → `no-change`, zero backups; dry-run → no writes.
   - `test_home.py`: home-base resolution precedence; env-file + rc guard idempotency; alias references (no duplicated secret values).
-  - `test_httpcheck.py`: auth header construction; urllib mocking; error masking.
-  - `test_cli.py`: flag parsing, validation errors, key-from-env vs prompt (mock `getpass`), startup banner + prompt skip hint, non-TTY without env var → error, empty prompt answer → provider skipped (next configured provider promoted to default; all skipped → nothing written, exit 0), exit codes (incl. 2 and 4), `--dry-run` writes nothing (fs snapshot), end-to-end full run into a temp home base with mocked HTTP → assert every file, the env file (incl. aliases), rc lines, the summary, and an idempotent re-run.
+  - `test_httpcheck.py`: auth header construction; urllib mocking; error masking; Anthropic messages probe (candidate URLs, suffix derivation, auth/mask).
+  - `test_cli.py`: flag parsing, validation errors, key-from-env vs prompt (mock `getpass`), startup banner + prompt skip hint, non-TTY without env var → error, empty prompt answer → provider skipped (next configured provider promoted to default; all skipped → nothing written, exit 0), exit codes (incl. 2 and 4), `--dry-run` writes nothing (fs snapshot), end-to-end full run into a temp home base with mocked HTTP → assert every file, the env file (incl. aliases), rc lines, the summary, and an idempotent re-run; Anthropic messages probe (once per provider, before validation, skipped with `--no-verify` or without claude; failure leaves claude unconfigured without the alias).
   - Secret-masking checks: `assert_no_secret_outside_env_file` (with an `exempt` list for deliberately-literal files such as cline's azure header).
 - **Git discipline:** never `git commit` automatically. Make changes in the
   working tree and let the user review and commit.

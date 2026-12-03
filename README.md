@@ -20,7 +20,8 @@ The tool will:
 1. read the provider specification,
 2. take each provider's API key from its environment variable, or ask for it
    with a hidden prompt (keys are never CLI arguments),
-3. check that each endpoint is reachable (`--no-verify` to skip),
+3. check that each endpoint is reachable (`--no-verify` to skip) and probe
+   whether it also serves the Anthropic messages API (claude's protocol),
 4. write every harness's configuration into the home base, plus a keyed env
    file that `.bashrc`/`.zshrc` in the base source.
 
@@ -100,8 +101,6 @@ Ready-made examples are in [`examples/`](examples/) — start from
   becomes each harness's default provider; later entries are still fully
   configured where the harness supports multiple endpoints.
 
-> Some gateways are only reachable from an internal network or via VPN.
-
 ## Keys
 
 - Keys are taken from the provider's environment variable if set, otherwise
@@ -128,7 +127,7 @@ Ready-made examples are in [`examples/`](examples/) — start from
 | `oh-my-pi` | `.omp/agent/models.json` + `.omp/agent/settings.json` (default provider/model) |
 | `codex` | `.codex/config.toml` + per-provider catalogs (`.codex/moat-models.json` for the default, `.codex/moat-models-<name>.json` for the rest) + Profile-V2 overlays `.codex/<codex_profile>.config.toml` — switch with `codex -p <profile>` |
 | `opencode` | `.config/opencode/opencode.json` |
-| `claude` | `.claude/settings.json` (`env` block) |
+| `claude` | `.claude/settings.json` (`env` block); only when the default provider exposes the Anthropic messages API (probed at run time) |
 | `aider` | `.aider.conf.yml` |
 | `goose` | `.config/goose/config.yaml` |
 | `cline` | `.cline/data/settings/providers.json` |
@@ -154,7 +153,7 @@ moat-install [--provider-specification=PATH] [--provider=NAME[,NAME…]]
 | `--harness` | Comma-separated subset of the harnesses (default: all) |
 | `--home-base PATH` | Home base directory; wins over `$MOAT_INSTALL_HOME_BASE` and `--init-home-dir` |
 | `--init-home-dir` | Use the real `$HOME` as home base |
-| `--no-verify` | Skip the endpoint reachability check |
+| `--no-verify` | Skip the endpoint reachability check and the Anthropic messages probe |
 | `--dry-run` | Perform everything except writes; print the plan |
 | `--verbose` | Print the full summary table, warnings, and manual-action notes |
 | `--debug` | Verbose decision trace on stderr (all secrets masked) |
@@ -165,6 +164,21 @@ providers configured for it and the overall status, plus the env-file and
 rc-file lines. `--verbose` replaces it with the full per-provider table.
 A failed endpoint check skips that provider's configs and exits with code 3
 (see below) unless `--no-verify` is given.
+
+### Anthropic messages API (claude)
+
+Claude Code speaks Anthropic's native messages protocol, not the
+OpenAI-compatible one the other harnesses use. For each selected provider
+(and when `claude` is among the selected harnesses), moat-install probes
+`POST {base_url}/messages` with a minimal completion (`max_tokens: 1`) and
+the provider's key. If the endpoint answers, the provider's `settings.json`
+gets `ANTHROPIC_BASE_URL` (the working messages URL minus the `/v1/messages`
+path the client appends — for a `base_url` ending in `/v1`, the base URL
+without that segment), `ANTHROPIC_MODEL` (the provider's default model), and
+the env file exports `ANTHROPIC_AUTH_TOKEN` as a reference to the provider's
+managed key variable. If the probe fails, claude is left unconfigured with a
+note (the run itself still succeeds); with `--no-verify` the probe is skipped
+and claude is configured optimistically from the spec's `base_url`.
 
 ## Exit codes
 

@@ -9,6 +9,10 @@ Two consumers share the fetch: :func:`check_provider` validates an endpoint
 for providers with an explicit catalog, and :func:`discover_models` builds a
 catalog at run time for providers whose specification omits ``models`` (a
 successful discovery also validates the endpoint).
+
+:func:`check_anthropic_messages` additionally probes whether a provider also
+serves the Anthropic messages API (claude code's native protocol) at
+``{base_url}/messages``.
 """
 
 from __future__ import annotations
@@ -28,6 +32,16 @@ from .providers import AUTH_BEARER, AUTH_HEADER, NETWORK_HINT, ModelInfo, Provid
 logger = get_logger(__name__)
 
 DEFAULT_TIMEOUT_S = 20.0
+
+#: Path the claude code client appends to ``ANTHROPIC_BASE_URL`` when it calls
+#: the Anthropic messages API (the Anthropic API convention: requests go to
+#: ``{base}/v1/messages``, so the default ``ANTHROPIC_BASE_URL`` is the API
+#: root without a version segment).
+ANTHROPIC_MESSAGES_SUFFIX = "/v1/messages"
+
+#: The messages API version header the client sends on every messages request;
+#: some gateways reject requests without it.
+ANTHROPIC_VERSION = "2023-06-01"
 
 
 def auth_headers(profile: ProviderProfile, key: str) -> Dict[str, str]:
@@ -136,6 +150,121 @@ def discover_models(
     )
     logger.debug("%s: discovered models: %s", profile.name, ", ".join(m.id for m in models))
     return True, detail, tuple(models), default_model
+
+
+def check_anthropic_messages(
+    profile: ProviderProfile,
+    key: str,
+    timeout: float = DEFAULT_TIMEOUT_S,
+    urlopen_fn: Optional[Any] = None,
+) -> Tuple[bool, str, str]:
+    """Probe whether ``profile`` also serves the Anthropic messages API.
+
+    Candidate endpoints, in order: ``{base_url}/messages`` and — only when
+    ``base_url`` does not already end in ``/v1`` — ``{base_url}/v1/messages``.
+    The probe sends a minimal real completion (``max_tokens: 1``, a one-word
+    user message, the provider's default model) with the same auth style the
+    harness will use, so a success proves endpoint, key, and model routing
+    end to end at a cost of a token or two.
+
+    Returns ``(ok, detail, messages_url)``: ``ok`` is True when the endpoint
+    accepted the request; ``detail`` is a human-readable message that never
+    contains the key; ``messages_url`` is the working endpoint URL (empty on
+    failure). Callers derive the client base URL with
+    :func:`anthropic_base_url_for`.
+    """
+    base = profile.base_url.rstrip("/")
+    candidates = [f"{base}/messages"]
+    if not base.endswith("/v1"):
+        candidates.append(f"{base}/v1/messages")
+    detail = ""
+    for url in candidates:
+        ok, detail = _post_messages_probe(profile, key, url, timeout, urlopen_fn)
+        if ok:
+            logger.debug("%s: messages API supported at %s", profile.name, url)
+            return True, f"{profile.name}: Anthropic messages API supported at {url}", url
+    return False, detail, ""
+
+
+def anthropic_base_url_for(messages_url: str) -> Optional[str]:
+    """``ANTHROPIC_BASE_URL`` that makes the client land on ``messages_url``.
+
+    The client appends :data:`ANTHROPIC_MESSAGES_SUFFIX` to the configured
+    base URL, so the base is the messages URL minus that suffix. ``None``
+    when the endpoint does not end with the suffix — no base URL can reach
+    it, and the caller must leave the harness unconfigured.
+    """
+    if messages_url.endswith(ANTHROPIC_MESSAGES_SUFFIX):
+        return messages_url[: -len(ANTHROPIC_MESSAGES_SUFFIX)]
+    return None
+
+
+def _post_messages_probe(
+    profile: ProviderProfile,
+    key: str,
+    url: str,
+    timeout: float,
+    urlopen_fn: Optional[Any],
+) -> Tuple[bool, str]:
+    """One minimal messages completion → ``(ok, detail)``.
+
+    Connection-level failures produce a masked, human-readable ``detail``;
+    the key is never included.
+    """
+    body = json.dumps(
+        {
+            "model": profile.default_model or "moat-install-probe",
+            "max_tokens": 1,
+            "messages": [{"role": "user", "content": "ping"}],
+        }
+    ).encode("utf-8")
+    headers = {
+        **auth_headers(profile, key),
+        "Content-Type": "application/json",
+        "anthropic-version": ANTHROPIC_VERSION,
+    }
+    request = urllib.request.Request(url, data=body, headers=headers, method="POST")
+    do_open = urlopen_fn if urlopen_fn is not None else urllib.request.urlopen
+    logger.debug("POST %s (timeout=%ss, auth=%s)", url, timeout, profile.auth)
+    try:
+        with do_open(request, timeout=timeout) as response:  # type: ignore[operator]
+            response.read()
+            status = getattr(response, "status", 200)
+        logger.debug("POST %s -> HTTP %s", url, status)
+    except urllib.error.HTTPError as exc:
+        logger.debug("POST %s -> HTTP %s", url, exc.code)
+        detail = _safe_body(exc.read().decode("utf-8", errors="replace")) if exc.fp else ""
+        if exc.code in (401, 403):
+            return False, (
+                f"{profile.name}: messages probe at {url} returned HTTP {exc.code} "
+                f"(the key was rejected there) {detail}".rstrip()
+            )
+        if exc.code in (404, 405):
+            hint = ""
+            if exc.code == 404:
+                hint = (
+                    "; a 404 can also mean the gateway hides routes from invalid "
+                    "keys (check the key)"
+                )
+            return (
+                False,
+                f"{profile.name}: no Anthropic messages API at {url} (HTTP {exc.code}){hint}",
+            )
+        return (
+            False,
+            f"{profile.name}: messages probe at {url} returned HTTP {exc.code} {detail}".rstrip(),
+        )
+    except urllib.error.URLError as exc:
+        reason = getattr(exc, "reason", exc)
+        logger.debug("POST %s failed: %s", url, reason)
+        return False, f"{profile.name}: cannot reach {url} ({reason}) ({NETWORK_HINT})"
+    except TimeoutError:
+        logger.debug("POST %s timed out after %ss", url, timeout)
+        return False, f"{profile.name}: request to {url} timed out ({NETWORK_HINT})"
+
+    if status != 200:
+        return False, f"{profile.name}: messages probe at {url} returned HTTP {status}"
+    return True, ""
 
 
 def _fetch_model_list(

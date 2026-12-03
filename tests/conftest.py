@@ -188,6 +188,31 @@ def mock_validate(monkeypatch: pytest.MonkeyPatch) -> Iterator[Tuple[list, list]
     yield calls, outcomes
 
 
+@pytest.fixture(autouse=True)
+def mock_messages(monkeypatch: pytest.MonkeyPatch) -> Iterator[Tuple[list, list]]:
+    """Mock the Anthropic messages probe so no network is ever touched.
+
+    Autouse: every ``cli.run()`` test gets the probe replaced by a default
+    "supported" outcome (adapter-level tests construct adapters directly and
+    never probe). Records ``(profile-name, key)`` calls; tests may pre-load
+    outcomes of the ``(ok, detail, messages_url)`` tuple by appending to the
+    returned ``outcomes`` list. Returns the (calls, outcomes) lists.
+    """
+    calls: list = []
+    outcomes: list = []
+
+    def fake_probe(profile, key, timeout=httpcheck_module.DEFAULT_TIMEOUT_S, urlopen_fn=None):
+        calls.append((profile.name, key))
+        if outcomes:
+            return outcomes.pop(0)
+        base = profile.base_url.rstrip("/")
+        url = f"{base}/messages"
+        return True, f"{profile.name}: Anthropic messages API supported at {url}", url
+
+    monkeypatch.setattr(cli_module, "check_anthropic_messages", fake_probe)
+    yield calls, outcomes
+
+
 @pytest.fixture
 def mock_discover(monkeypatch: pytest.MonkeyPatch) -> Iterator[Tuple[list, list]]:
     """Mock /models model discovery (providers whose spec omits 'models').

@@ -29,7 +29,7 @@ from .home import (
     update_rc_file,
     write_env_file,
 )
-from .httpcheck import check_provider, discover_models
+from .httpcheck import check_anthropic_messages, check_provider, discover_models
 from .logging_setup import get_logger, setup_logging
 from .providers import (
     SPEC_ENV_VAR,
@@ -404,6 +404,46 @@ def discover_selection_models(
     return resolved, discovery_validated, failures
 
 
+def probe_anthropic_messages(
+    selections: List[ProviderSelection],
+) -> List[ProviderSelection]:
+    """Probe each provider for the Anthropic messages API (claude's protocol).
+
+    Runs once per provider, after model discovery (the minimal probe
+    completion names the provider's default model) and before the /models
+    validation. The result is stored on the profile (``anthropic_messages``
+    via ``dataclasses.replace``, like discovery does for catalogs): True =
+    supported, False = not supported — the claude adapter then leaves the
+    harness unconfigured and its ``ANTHROPIC_AUTH_TOKEN`` env alias is
+    omitted. A failed probe never fails the run.
+    """
+    probed: List[ProviderSelection] = []
+    for sel in selections:
+        profile = sel.profile
+        logger.debug(
+            "probing provider '%s' for the Anthropic messages API",
+            profile.name,
+        )
+        ok, detail, messages_url = check_anthropic_messages(profile, sel.key)
+        print(f"anthropic: {detail}")
+        if not ok:
+            print(
+                f"note: claude will not be configured for provider '{profile.name}' "
+                "(no Anthropic messages API)"
+            )
+        probed.append(
+            ProviderSelection(
+                profile=replace(
+                    profile,
+                    anthropic_messages=ok,
+                    anthropic_messages_url=messages_url,
+                ),
+                key=sel.key,
+            )
+        )
+    return probed
+
+
 def run(argv: Optional[Sequence[str]] = None) -> int:
     """Run moat-install; returns the process exit code."""
     _print_banner()
@@ -496,11 +536,49 @@ def run(argv: Optional[Sequence[str]] = None) -> int:
     if not args.dry_run:
         home_base.mkdir(parents=True, exist_ok=True)
 
+    # Providers whose specification omits the model catalog get it discovered
+    # from the /models endpoint now, after the keys are known (see §5/§8 of
+    # AGENTS.md). This must happen before the adapters run. A failed discovery
+    # aborts the run (exit 3) — without a model catalog there is nothing to
+    # configure — except the --no-verify escape hatch with a spec'd default.
+    selections, discovered_validated, discovery_failures = discover_selection_models(
+        selections, no_verify=args.no_verify
+    )
+    if discovery_failures:
+        for failure in discovery_failures:
+            print(f"error: {failure}", file=sys.stderr)
+        print(
+            "error: model discovery failed; refusing to write configs (a provider "
+            "without a model catalog cannot be configured — check the endpoint/key, "
+            "give the provider an explicit 'models' list in the specification, or "
+            "set its 'default_model' and use --no-verify to configure just that model)",
+            file=sys.stderr,
+        )
+        return EXIT_VALIDATION
+
+    # Probe whether the providers also expose the Anthropic messages API
+    # (claude's native protocol), once per provider. Runs after discovery (the
+    # minimal probe completion names the provider's default model) and before
+    # the /models validation, so the dry-run plan — whose env-file entries
+    # include the probe-gated claude env alias — still prints before
+    # validation. Skipped with --no-verify (the claude adapter then configures
+    # optimistically) and when claude is not among the selected harnesses.
+    if "claude" in harness_names and not args.no_verify:
+        selections = probe_anthropic_messages(selections)
+    else:
+        logger.debug(
+            "skipping the Anthropic messages probe (%s)",
+            "claude not selected" if "claude" not in harness_names else "--no-verify",
+        )
+
     # Print the resolution plan. The home base is already announced before
     # the key prompts (see above); the env-file and rc-file plan sections are
     # verbose-level detail: the default output already reports the env/rc
-    # outcomes after the run.
-    sel_pairs = [(s.profile, s.key) for s in selections]
+    # outcomes after the run. Printed after discovery and the messages probe
+    # (the plan depends on their results via derived env aliases) and before
+    # the /models validation, so a validation failure never hides what was
+    # already resolved.
+    sel_pairs = [(s.profile, s.key) for s in selections]  # resolved catalogs
     aliases = collect_env_aliases(harness_names, selections[0].profile)
     if args.verbose:
         env_plan: EnvFileReport = plan_env_entries(home_base, sel_pairs, aliases)
@@ -521,27 +599,6 @@ def run(argv: Optional[Sequence[str]] = None) -> int:
                         "append source block" if not args.dry_run else "would append source block"
                     )
             print(f"  {rc}: {action}")
-
-    # Providers whose specification omits the model catalog get it discovered
-    # from the /models endpoint now, after the keys are known (see §5/§8 of
-    # AGENTS.md). This must happen before the adapters run. A failed discovery
-    # aborts the run (exit 3) — without a model catalog there is nothing to
-    # configure — except the --no-verify escape hatch with a spec'd default.
-    selections, discovered_validated, discovery_failures = discover_selection_models(
-        selections, no_verify=args.no_verify
-    )
-    if discovery_failures:
-        for failure in discovery_failures:
-            print(f"error: {failure}", file=sys.stderr)
-        print(
-            "error: model discovery failed; refusing to write configs (a provider "
-            "without a model catalog cannot be configured — check the endpoint/key, "
-            "give the provider an explicit 'models' list in the specification, or "
-            "set its 'default_model' and use --no-verify to configure just that model)",
-            file=sys.stderr,
-        )
-        return EXIT_VALIDATION
-    sel_pairs = [(s.profile, s.key) for s in selections]  # resolved catalogs
 
     # Validate each selected provider once (host-side; containers inherit
     # host networking). Providers whose catalog was just discovered skip the

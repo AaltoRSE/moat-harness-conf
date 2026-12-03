@@ -57,7 +57,7 @@ import json
 import re
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from .logging_setup import get_logger
 
@@ -131,6 +131,16 @@ class ProviderProfile:
       responses).
     * ``codex_profile`` — name of the codex Profile-V2 overlay that selects
       this provider (``codex -p <codex_profile>``); defaults to ``name``.
+    * ``anthropic_messages`` — *runtime probe result, never set by the
+      specification loader*: whether the provider also serves the Anthropic
+      messages API (``POST {base_url}/messages``), probed with the provider
+      key after model discovery (see ``httpcheck.check_anthropic_messages``).
+      ``True`` = supported, ``False`` = not supported (claude code is then
+      left unconfigured), ``None`` = not probed (``--no-verify``) — adapters
+      configure optimistically.
+    * ``anthropic_messages_url`` — the working messages endpoint URL when
+      the probe succeeded (empty otherwise); the claude adapter derives its
+      base URL from it.
     """
 
     name: str
@@ -145,6 +155,8 @@ class ProviderProfile:
     codex_disable_response_storage: bool = False
     codex_profile: str = ""
     display_name: str = ""
+    anthropic_messages: Optional[bool] = None
+    anthropic_messages_url: str = ""
 
     def __post_init__(self) -> None:
         model_ids = {m.id for m in self.models}
