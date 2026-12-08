@@ -15,7 +15,7 @@ from moat_harness_conf.home import (
     update_rc_file,
     write_env_file,
 )
-from moat_harness_conf.providers import ProviderRegistry
+from moat_harness_conf.models import ProviderRegistry
 
 
 def test_mask_key() -> None:

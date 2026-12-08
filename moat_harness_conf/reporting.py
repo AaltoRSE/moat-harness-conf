@@ -10,9 +10,8 @@ from __future__ import annotations
 
 from typing import List, Sequence, Tuple
 
-from .adapters import AdapterReport
 from .home import mask_key
-from .providers import ProviderProfile
+from .models import AdapterReport, ProviderProfile
 
 
 def _status_for(report: AdapterReport, provider: str) -> str:

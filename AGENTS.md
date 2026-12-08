@@ -90,13 +90,19 @@ moat-harness-conf [--provider-specification=PATH] [--provider=NAME[,NAME…]]
 
 ### Key input rules
 
-- For each selected provider, the key is taken from (in order):
-  1. The provider's environment variable, if already set and non-empty.
+- In interactive runs (stdin a TTY) each selected provider — including one
+  whose key is already in the environment — is first offered for
+  configuration (`Configure provider '<name>' (<display_name>)? [Y/n]`,
+  bare Enter = yes; declining skips it like an empty key). A confirmed
+  provider takes its key from (in order):
+  1. The provider's environment variable, if already set and non-empty (no
+     key prompt).
   2. Interactive hidden prompt (`getpass.getpass`), labelled with the env var
      name and a `[leave empty to skip]` reminder.
-- If stdin is not a TTY and the env var is missing → hard error for that provider
-  (non-interactive mode must never hang).
-- An empty answer at the interactive prompt **skips that provider**: it is not
+- If stdin is not a TTY nothing is asked (non-interactive mode must never
+  hang): the confirmation is skipped and a missing env var is a hard error
+  for that provider.
+- An empty answer at the interactive key prompt **skips that provider**: it is not
   configured (no adapter entry, no validation, no env-file entry) and a note
   tells the user they can re-run the tool after retrieving the key. The next
   configured provider becomes the default. If every selected provider is
@@ -131,7 +137,8 @@ usage error).
   exactly what the harnesses will read.
 - **User-facing output:** every run starts with a fixed ASCII-art banner
   (`moat_harness_conf.cli._BANNER`) and a short description of what the tool does,
-  including the empty-key-skip rule — purely presentational. The resolved home
+  including the per-provider configuration confirmation and the empty-key-skip
+  rule — purely presentational. The resolved home
   base is then announced (`Home base: …`) **before** the API-key prompts, so
   the user knows where the configuration will be written before entering any
   secrets; it is printed exactly once per run. After that, the
@@ -151,6 +158,15 @@ usage error).
 
 ## 5. Provider specification (`moat_harness_conf/providers.py`)
 
+The specification's value objects live in `moat_harness_conf/models.py`
+(`ModelInfo`, `AdapterSetting`, `ProviderProfile`, `ProviderRegistry`); the
+embedded JSON Schema and its key vocabularies live in
+`moat_harness_conf/schemas.py`. `adapter_settings` blocks are stored verbatim
+on the profile as `AdapterSetting` objects — defaults for settings a provider
+does not declare are applied by the consuming adapters (e.g. the codex
+overlay name defaults to the provider name in `adapters/codex.py`), not by
+the loader.
+
 Provider facts are **not hard-coded** in the code base. They are read from a
 JSON **provider specification file**, located via (in order of precedence,
 `moat_harness_conf.cli.resolve_specification_path`):
@@ -161,7 +177,10 @@ JSON **provider specification file**, located via (in order of precedence,
 
 `load_provider_specification(path)` parses and strictly validates the file and
 returns a `ProviderRegistry` (`profiles` dict + `order` tuple). Validation is
-strict so spec typos fail loudly: unknown keys (top level, provider, model)
+strict so spec typos fail loudly: structure, types, and allowed keys are
+validated with the `jsonschema` package (Draft 2020-12; the schema is embedded
+in `schemas.py` as `SPEC_SCHEMA`), and cross-field / cross-provider
+invariants JSON Schema cannot express are checked in code: unknown keys (top level, provider, model)
 are rejected; required fields must be present; when an explicit `models`
 list is given, `default_model` must be present and a member of it;
 `auth_header` is required for `auth: "header"`; names must match
@@ -209,10 +228,11 @@ Schema (all fields shown; optional ones noted):
         {"id": "example-org/model-a", "display_name": "Model A",
          "context_window": 1048576, "max_output_tokens": 65536}
       ],
-      "pi_api": "openai-completions",
-      "opencode_npm": "@ai-sdk/openai-compatible",
-      "codex_disable_response_storage": false,
-      "codex_profile": "gateway"
+      "adapter_settings": {
+        "pi": {"api": "openai-completions"},
+        "opencode": {"npm": "@ai-sdk/openai-compatible"},
+        "codex": {"disable_response_storage": false, "profile": "gateway"}
+      }
     }
   ]
 }
@@ -220,14 +240,17 @@ Schema (all fields shown; optional ones noted):
 
 - Required provider fields: `name`, `base_url`, `api_key_env`, `auth`
   (`bearer` or `header`). Optional: `display_name` (defaults to `name`),
-  `auth_header` (required for `header` auth), `pi_api` (default
-  `openai-completions`), `opencode_npm` (default `@ai-sdk/openai-compatible`),
-  `codex_disable_response_storage` (default `false`), `codex_profile` (the
-  name under which the provider is selectable in codex via `codex -p <name>`;
-  defaults to `name`, must be unique across the specification), `models` +
-  `default_model` (explicit catalog; both required together — omitting
-  `models` switches the provider to discovery mode, see above; an explicit
-  empty `models: []` is rejected as a likely typo).
+  `auth_header` (required for `header` auth), `adapter_settings`
+  (harness-specific settings keyed by adapter name, using each harness's own
+  terminology: `pi.api` — the pi/oh-my-pi `api` field, default
+  `openai-completions`, applies to the whole pi family; `opencode.npm` —
+  default `@ai-sdk/openai-compatible`; `codex.disable_response_storage` —
+  default `false`; `codex.profile` — the name under which the provider is
+  selectable in codex via `codex -p <name>`; defaults to `name`, must be
+  unique across the specification), `models` + `default_model` (explicit
+  catalog; both required together — omitting `models` switches the provider
+  to discovery mode, see above; an explicit empty `models: []` is rejected as
+  a likely typo).
 - Required model fields: `id`, `display_name`, `context_window`,
   `max_output_tokens` (positive integers).
 - The order of the `providers` array is the default selection order; the
@@ -270,7 +293,10 @@ reported as manual-action notes (§7).
 │   ├── __init__.py
 │   ├── cli.py              # CLI parsing, orchestration, exit codes (the [project.scripts] target)
 │   ├── __main__.py         # thin delegator to cli.main() → python -m moat_harness_conf
-│   ├── providers.py        # §5 spec-file loading/validation + profile dataclasses
+│   ├── models.py           # value objects: ModelInfo, AdapterSetting,
+│   │                       # ProviderProfile, ProviderRegistry (leaf)
+│   ├── schemas.py          # §5 spec-file JSON Schema + key vocabularies (leaf)
+│   ├── providers.py        # §5 spec-file loading/validation/error rendering
 │   ├── home.py             # home-base resolution, managed env file (incl. aliases), rc source lines, mask_key
 │   ├── httpcheck.py        # /models validation + model discovery + Anthropic messages probe (stdlib urllib; no requests)
 │   ├── logging_setup.py    # logging standard: package logger, setup_logging(), get_logger()
@@ -278,7 +304,8 @@ reported as manual-action notes (§7).
 │   ├── merge.py            # generic deep_merge + JSON/TOML load-serialize helpers
 │   └── adapters/
 │       ├── __init__.py     # registry: name → adapter class; build_adapters()
-│       ├── _base.py        # Adapter ABC (§7 contract), ProviderSelection, AdapterReport
+│       ├── _base.py        # Adapter ABC (§7 contract); ProviderSelection and
+│       │                   # AdapterReport live in models.py
 │       ├── _yaml.py        # ruamel.yaml round-trip helpers (aider/goose)
 │       ├── pi.py           # PiFamilyAdapter base + PiAdapter (.pi/agent)
 │       ├── oh_my_pi.py     # OhMyPiAdapter (.omp/agent), same schema as pi
@@ -488,16 +515,16 @@ The project is a proper installable package so end users can install it with
 
 - `pyproject.toml` carries full project metadata: `name`, `version`,
   `requires-python = ">=3.9"`, `dependencies = ["tomlkit>=0.11",
-  "ruamel.yaml>=0.17"]` (loose pins), and `[project.scripts]` per §3. Build
-  backend: hatchling (auto-discovers the `moat_harness_conf` package; no manifests
-  to maintain).
+  "ruamel.yaml>=0.17", "jsonschema>=4.18"]` (loose pins), and
+  `[project.scripts]` per §3. Build backend: hatchling (auto-discovers the
+  `moat_harness_conf` package; no manifests to maintain).
 - User installation: `pipx install <path-or-git-url>` — pipx creates an isolated
   venv, resolves the dependencies automatically, and puts `moat-harness-conf` on
   PATH. Verify the packaging during development with `uv tool install .` (or
   `pipx install .` / `pip install -e .` in a dev venv) followed by
   `moat-harness-conf --help`.
 - Development dependencies live in the `dev` dependency group (PEP 735;
-  `pytest`, `ruff`, `pyinstaller`, plus `certifi` — build-time only, bundled
+  `pytest`, `ruff`, `pyright`, `pyinstaller`, plus `certifi` — build-time only, bundled
   into the frozen binary for TLS, see the freeze bullet below): `pip install
   -e . --group dev` (or `uv pip install -e . --group dev`).
 - Distribution for machines without pip/pipx: freeze a single-file executable
@@ -528,12 +555,16 @@ The project is a proper installable package so end users can install it with
   not bundled; it is passed at runtime.
 - Runtime import guard: declared dependencies are resolved at install time, so
   they are normally guaranteed; keep the startup import check anyway as a
-  safety net for source checkouts. If `tomlkit` or `ruamel.yaml` is missing,
-  print a clear warning with the exact remedy (e.g. `pipx reinstall
-  moat-harness-conf` / `pip install tomlkit ruamel.yaml`) and **exit with code 2**.
+  safety net for source checkouts. If `tomlkit`, `ruamel.yaml`, or `jsonschema`
+  is missing, print a clear warning with the exact remedy (e.g. `pipx reinstall
+  moat-harness-conf` / `pip install tomlkit ruamel.yaml jsonschema`) and **exit
+  with code 2**.
 - No other third-party runtime deps (HTTP via stdlib `urllib`; YAML via
   `ruamel.yaml` because aider and goose need comment-preserving merges —
-  justified in `adapters/_yaml.py` and both adapters' docstrings).
+  justified in `adapters/_yaml.py` and both adapters' docstrings; JSON-Schema
+  validation of the provider specification via `jsonschema` — justified in
+  `providers.py`; PyInstaller ships hooks for `jsonschema` and
+  `jsonschema_specifications`, so frozen builds collect them automatically).
 
 ## 11. Coding standards & process rules
 
@@ -569,7 +600,7 @@ The project is a proper installable package so end users can install it with
   - Per-adapter (`tests/adapters/test_<name>.py`): fixture of a pre-existing config → assert merged output parses, preserves comments/unrelated settings, and contains expected provider/models/default; fresh home → created-from-scratch output matches the expected shape; idempotent second run → `no-change`, zero backups; dry-run → no writes.
   - `test_home.py`: home-base resolution precedence; env-file + rc guard idempotency; alias references (no duplicated secret values).
   - `test_httpcheck.py`: auth header construction; urllib mocking; error masking; Anthropic messages probe (candidate URLs, suffix derivation, auth/mask).
-  - `test_cli.py`: flag parsing, validation errors, key-from-env vs prompt (mock `getpass`), startup banner + prompt skip hint, non-TTY without env var → error, empty prompt answer → provider skipped (next configured provider promoted to default; all skipped → nothing written, exit 0), exit codes (incl. 2 and 4), `--dry-run` writes nothing (fs snapshot), end-to-end full run into a temp home base with mocked HTTP → assert every file, the env file (incl. aliases), rc lines, the summary, and an idempotent re-run; Anthropic messages probe (once per provider, before validation, skipped with `--no-verify` or without claude; failure leaves claude unconfigured without the alias).
+  - `test_cli.py`: flag parsing, validation errors, per-provider configuration confirmation (declined → skipped even with the env key present; bare Enter = yes; confirmed + env key → no key prompt), key-from-env vs prompt (mock `getpass` + `input`), startup banner + prompt skip hint, non-TTY without env var → error, empty prompt answer → provider skipped (next configured provider promoted to default; all skipped → nothing written, exit 0), exit codes (incl. 2 and 4), `--dry-run` writes nothing (fs snapshot), end-to-end full run into a temp home base with mocked HTTP → assert every file, the env file (incl. aliases), rc lines, the summary, and an idempotent re-run; Anthropic messages probe (once per provider, before validation, skipped with `--no-verify` or without claude; failure leaves claude unconfigured without the alias).
   - Secret-masking checks: `assert_no_secret_outside_env_file` (with an `exempt` list for deliberately-literal files such as cline's azure header).
 - **Git discipline:** never `git commit` automatically. Make changes in the
   working tree and let the user review and commit.
@@ -605,7 +636,7 @@ The project is a proper installable package so end users can install it with
 2. **New provider:** no code change — add an entry to the provider
    specification file (§5). Only if a provider needs *new kinds* of metadata
    do you extend the `ProviderProfile`/`ModelInfo` dataclasses and the
-   schema validation in `providers.py` (strict: new keys must be added to the
+   schema validation in `schemas.py` (strict: new keys must be added to the
    allowed-key sets), plus a `test_providers.py` case. Adapters must never
    hard-code provider facts.
 3. **Changing a config format:** re-verify the mechanism (per the research

@@ -34,8 +34,9 @@ loads ``${CODEX_HOME}/<name>.config.toml`` as an extra user-config layer
 ``codex-rs/config/src/profile_toml.rs`` carries ``model``, ``model_provider``
 and ``model_catalog_json`` — the profile switches model, provider and catalog
 together; verified with ``codex exec -p``). We write one overlay per selected
-provider, named ``<codex_profile>.config.toml`` (``codex_profile`` defaults to
-the provider name unless the specification overrides it). The overlay sets
+provider, named ``<profile>.config.toml`` (the profile name defaults to the
+provider name unless the specification overrides it via
+``adapter_settings.codex.profile``). The overlay sets
 only the moat-owned keys and is merged non-destructively. A legacy
 ``profile = "<name>"`` / ``[profiles.<name>]`` table in ``config.toml`` makes
 ``codex -p <name>`` refuse to start — we detect that and warn.
@@ -72,8 +73,9 @@ is preserved). In host mode the setting is left untouched either way — it
 is a restriction, not a grant, so there is nothing to strip there.
 
 When the default provider's specification sets
-``codex_disable_response_storage``, the top-level ``disable_response_storage``
-is set to ``true`` if absent (some gateways reject stored responses). Each
+``adapter_settings.codex.disable_response_storage``, the top-level
+``disable_response_storage`` is set to ``true`` if absent (some gateways
+reject stored responses). Each
 profile overlay carries its provider's value explicitly, so switching
 profiles never inherits the wrong setting from the top level.
 
@@ -88,7 +90,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Dict, List
 
-from ..providers import AUTH_BEARER, AUTH_HEADER
+from ..models import AUTH_BEARER, AUTH_HEADER, ProviderProfile
 from . import _base
 from ._base import AdapterReport, ProviderSelection
 
@@ -109,10 +111,25 @@ class CodexAdapter(_base.Adapter):
     name = "codex"
     label = "codex"
 
+    def _profile_name(self, profile: ProviderProfile) -> str:
+        """Codex -p overlay name for a provider.
+
+        Specification: ``adapter_settings.codex.profile``; defaults to the
+        provider name (defaults are applied here, adapter-side).
+        """
+        setting = profile.adapter_settings.get(self.name)
+        value = setting.values.get("profile") if setting else None
+        return value or profile.name
+
+    def _disable_response_storage(self, profile: ProviderProfile) -> bool:
+        """``disable_response_storage`` for a provider (default: ``False``)."""
+        setting = profile.adapter_settings.get(self.name)
+        return setting.values.get("disable_response_storage", False) if setting else False
+
     def run(self) -> AdapterReport:
         report = AdapterReport(harness=self.name, key_mode="env-ref")
         try:
-            profile_names = [sel.profile.codex_profile for sel in self.selections]
+            profile_names = [self._profile_name(sel.profile) for sel in self.selections]
             if len(set(profile_names)) != len(profile_names):
                 raise ValueError(f"duplicate codex profile names: {profile_names}")
 
@@ -137,7 +154,7 @@ class CodexAdapter(_base.Adapter):
             if "approval_policy" not in doc:
                 doc["approval_policy"] = "on-request"
             if (
-                default_sel.profile.codex_disable_response_storage
+                self._disable_response_storage(default_sel.profile)
                 and "disable_response_storage" not in doc
             ):
                 doc["disable_response_storage"] = True
@@ -214,7 +231,7 @@ class CodexAdapter(_base.Adapter):
                     )
                 report.manual_notes.append(note)
             switching = ", ".join(
-                f"codex -p {sel.profile.codex_profile}"
+                f"codex -p {self._profile_name(sel.profile)}"
                 + (" (default)" if sel is default_sel else "")
                 for sel in self.selections
             )
@@ -308,18 +325,18 @@ class CodexAdapter(_base.Adapter):
         import tomlkit
 
         profile = sel.profile
-        path = config_dir / f"{profile.codex_profile}{PROFILE_SUFFIX}"
+        path = config_dir / f"{self._profile_name(profile)}{PROFILE_SUFFIX}"
         self.dbg(f"profile overlay path: {path}")
         doc = self._load_toml(path) if path.exists() else tomlkit.document()
         doc["model"] = profile.default_model
         doc["model_provider"] = profile.name
         doc["model_catalog_json"] = self._catalog_file_name(profile)
-        doc["disable_response_storage"] = profile.codex_disable_response_storage
+        doc["disable_response_storage"] = self._disable_response_storage(profile)
         self._write_text(path, self._dump_toml(doc), report, parse_check=self._parse_toml_check)
 
     def _warn_legacy_profile_conflicts(self, doc: Any, report: AdapterReport) -> None:
         """``codex -p <name>`` refuses to run with a legacy profile of that name."""
-        names = {sel.profile.codex_profile for sel in self.selections}
+        names = {self._profile_name(sel.profile) for sel in self.selections}
         conflicts: List[str] = []
         selector = doc.get("profile")
         if isinstance(selector, str) and selector in names:

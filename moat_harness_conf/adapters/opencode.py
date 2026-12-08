@@ -31,9 +31,13 @@ from __future__ import annotations
 
 from typing import Any, Dict
 
-from ..providers import AUTH_BEARER, AUTH_HEADER
+from ..models import AUTH_BEARER, AUTH_HEADER
 from . import _base
 from ._base import AdapterReport, ProviderSelection
+
+#: Default for the ``npm`` provider field when the specification declares no
+#: ``adapter_settings.opencode.npm`` (defaults are applied here, adapter-side).
+DEFAULT_NPM = "@ai-sdk/openai-compatible"
 
 
 class OpencodeAdapter(_base.Adapter):
@@ -85,7 +89,8 @@ class OpencodeAdapter(_base.Adapter):
         if not isinstance(entry, dict):
             entry = {}
 
-        entry["npm"] = profile.opencode_npm
+        setting = profile.adapter_settings.get(self.name)
+        entry["npm"] = setting.values.get("npm", DEFAULT_NPM) if setting else DEFAULT_NPM
         entry["name"] = profile.display_name
         options = entry.get("options")
         if not isinstance(options, dict):

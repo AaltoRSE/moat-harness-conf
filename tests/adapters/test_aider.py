@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from moat_harness_conf.adapters.aider import AiderAdapter
-from moat_harness_conf.providers import ProviderRegistry
+from moat_harness_conf.models import ProviderRegistry
 from tests.conftest import KEY_AZURE, KEY_GATEWAY, assert_no_secret_outside_env_file
 
 
@@ -45,7 +45,7 @@ def test_env_aliases_reference_managed_var(registry: ProviderRegistry) -> None:
 
 
 def test_azure_default_warns_about_header(home_base: Path, registry: ProviderRegistry) -> None:
-    from moat_harness_conf.adapters._base import ProviderSelection
+    from moat_harness_conf.models import ProviderSelection
 
     report = AiderAdapter(home_base, [ProviderSelection(registry.get("azure"), KEY_AZURE)]).run()
     assert report.ok

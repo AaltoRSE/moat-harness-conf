@@ -12,12 +12,8 @@ import pytest
 
 import moat_harness_conf.cli as cli_module
 import moat_harness_conf.httpcheck as httpcheck_module
-from moat_harness_conf.adapters._base import ProviderSelection
-from moat_harness_conf.providers import (
-    ModelInfo,
-    ProviderRegistry,
-    load_provider_specification,
-)
+from moat_harness_conf.models import ModelInfo, ProviderRegistry, ProviderSelection
+from moat_harness_conf.providers import load_provider_specification
 
 # Randomly generated per test session — no test may depend on a particular
 # key value, and no (fake) key material is ever committed. The ``gw-``/``az-``
@@ -66,9 +62,11 @@ TEST_SPEC = {
                     "max_output_tokens": 32768,
                 },
             ],
-            "pi_api": "openai-completions",
-            "opencode_npm": "@ai-sdk/openai-compatible",
-            "codex_disable_response_storage": False,
+            "adapter_settings": {
+                "pi": {"api": "openai-completions"},
+                "opencode": {"npm": "@ai-sdk/openai-compatible"},
+                "codex": {"disable_response_storage": False},
+            },
         },
         {
             "name": "azure",
@@ -86,9 +84,11 @@ TEST_SPEC = {
                     "max_output_tokens": 8192,
                 }
             ],
-            "pi_api": "openai-responses",
-            "opencode_npm": "@ai-sdk/openai",
-            "codex_disable_response_storage": True,
+            "adapter_settings": {
+                "pi": {"api": "openai-responses"},
+                "opencode": {"npm": "@ai-sdk/openai"},
+                "codex": {"disable_response_storage": True},
+            },
         },
     ]
 }

@@ -10,13 +10,13 @@ readme = "README.md"
 requires-python = ">=3.9"
 license = { text = "MIT" }
 authors = [{ name = "Aalto SciComp" }]
-dependencies = ["tomlkit>=0.11", "ruamel.yaml>=0.17"]
+dependencies = ["tomlkit>=0.11", "ruamel.yaml>=0.17", "jsonschema>=4.18"]
 
 [project.scripts]
 moat-harness-conf = "moat_harness_conf.cli:main"
 
 [dependency-groups]
-dev = ["pytest>=7", "ruff>=0.4", "pyinstaller>=6", "certifi"]  # certifi: build-time only (frozen-binary CA bundle)
+dev = ["pytest>=7", "ruff>=0.4", "pyright>=1.1", "pyinstaller>=6", "certifi"]  # certifi: build-time only (frozen-binary CA bundle)
 
 [tool.hatch.build.targets.wheel]
 packages = ["moat_harness_conf"]

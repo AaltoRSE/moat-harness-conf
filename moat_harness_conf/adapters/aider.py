@@ -31,7 +31,7 @@ from __future__ import annotations
 
 from typing import Dict
 
-from ..providers import ProviderProfile
+from ..models import ProviderProfile
 from . import _base
 from ._base import AdapterReport
 

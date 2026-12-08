@@ -8,9 +8,8 @@ from pathlib import Path
 
 import tomlkit
 
-from moat_harness_conf.adapters._base import ProviderSelection
 from moat_harness_conf.adapters.codex import CodexAdapter
-from moat_harness_conf.providers import ModelInfo, ProviderRegistry
+from moat_harness_conf.models import AdapterSetting, ModelInfo, ProviderRegistry, ProviderSelection
 from tests.conftest import (
     KEY_AZURE,
     KEY_GATEWAY,
@@ -179,9 +178,14 @@ def test_azure_default_sets_disable_response_storage(
 
 
 def test_codex_profile_name_override(home_base: Path, registry: ProviderRegistry) -> None:
-    """codex_profile in the specification names the -p overlay; it defaults
-    to the provider name."""
-    profile = replace(registry.get("azure"), codex_profile="apim")
+    """adapter_settings.codex.profile in the specification names the -p overlay;
+    it defaults to the provider name."""
+    profile = replace(
+        registry.get("azure"),
+        adapter_settings={
+            "codex": AdapterSetting(adapter="codex", values={"profile": "apim"}),
+        },
+    )
     report = CodexAdapter(home_base, [ProviderSelection(profile, KEY_AZURE)]).run()
     assert report.ok
     overlay = home_base / ".codex/apim.config.toml"

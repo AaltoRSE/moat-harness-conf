@@ -77,6 +77,7 @@ def test_missing_env_non_tty_exits_1(monkeypatch: pytest.MonkeyPatch, home_base)
 def test_prompt_fallback(monkeypatch: pytest.MonkeyPatch, home_base) -> None:
     monkeypatch.delenv("LLM_GATEWAY_KEY", raising=False)
     monkeypatch.setenv("AZURE_APIM_KEY", KEY_AZURE)
+    monkeypatch.setattr("builtins.input", lambda prompt="": "y")
     monkeypatch.setattr(cli.getpass, "getpass", lambda prompt="": KEY_GATEWAY + "\n")
     monkeypatch.setattr(cli.sys.stdin, "isatty", lambda: True)
     rc = run(["--home-base", str(home_base), "--no-verify", "--provider", "llm-gateway"])
@@ -95,6 +96,7 @@ def test_prompt_mentions_empty_skip(monkeypatch: pytest.MonkeyPatch, home_base) 
         seen["prompt"] = prompt
         return KEY_GATEWAY
 
+    monkeypatch.setattr("builtins.input", lambda prompt="": "y")
     monkeypatch.setattr(cli.getpass, "getpass", fake_prompt)
     monkeypatch.setattr(cli.sys.stdin, "isatty", lambda: True)
     rc = run(["--home-base", str(home_base), "--no-verify", "--provider", "llm-gateway"])
@@ -119,6 +121,7 @@ def test_empty_prompt_skips_all_providers(
     told they can re-run the tool after retrieving the keys."""
     monkeypatch.delenv("LLM_GATEWAY_KEY", raising=False)
     monkeypatch.delenv("AZURE_APIM_KEY", raising=False)
+    monkeypatch.setattr("builtins.input", lambda prompt="": "y")
     monkeypatch.setattr(cli.getpass, "getpass", lambda prompt="": "\n")
     monkeypatch.setattr(cli.sys.stdin, "isatty", lambda: True)
     rc = run(["--home-base", str(home_base), "--no-verify", "--harness", "pi"])
@@ -137,6 +140,7 @@ def test_empty_prompt_skips_only_that_provider(
     the remaining providers proceed; the summary lists only configured ones."""
     monkeypatch.setenv("LLM_GATEWAY_KEY", KEY_GATEWAY)
     monkeypatch.delenv("AZURE_APIM_KEY", raising=False)
+    monkeypatch.setattr("builtins.input", lambda prompt="": "y")
     monkeypatch.setattr(cli.getpass, "getpass", lambda prompt="": "\n")
     monkeypatch.setattr(cli.sys.stdin, "isatty", lambda: True)
     rc = run(["--home-base", str(home_base), "--no-verify", "--harness", "pi,claude"])
@@ -160,6 +164,7 @@ def test_skipped_default_provider_promotes_next(
     becomes each harness's default provider (incl. derived env aliases)."""
     monkeypatch.delenv("LLM_GATEWAY_KEY", raising=False)
     monkeypatch.setenv("AZURE_APIM_KEY", KEY_AZURE)
+    monkeypatch.setattr("builtins.input", lambda prompt="": "y")
     monkeypatch.setattr(cli.getpass, "getpass", lambda prompt="": "\n")
     monkeypatch.setattr(cli.sys.stdin, "isatty", lambda: True)
     rc = run(["--home-base", str(home_base), "--no-verify", "--harness", "pi,goose"])
@@ -188,11 +193,92 @@ def test_home_base_announced_before_key_prompt(
         captured_at_prompt["out"] = capsys.readouterr().out
         return KEY_GATEWAY
 
+    monkeypatch.setattr("builtins.input", lambda prompt="": "y")
     monkeypatch.setattr(cli.getpass, "getpass", fake_prompt)
     monkeypatch.setattr(cli.sys.stdin, "isatty", lambda: True)
     rc = run(["--home-base", str(home_base), "--no-verify", "--provider", "llm-gateway"])
     assert rc == 0
     assert f"Home base: {home_base}" in captured_at_prompt["out"]
+
+
+def test_confirmation_declined_skips_provider(
+    monkeypatch: pytest.MonkeyPatch, home_base, capsys
+) -> None:
+    """Answering no at the confirmation prompt skips the provider entirely —
+    even when its key is available in the environment."""
+    monkeypatch.setenv("LLM_GATEWAY_KEY", KEY_GATEWAY)
+    monkeypatch.setattr("builtins.input", lambda prompt="": "n")
+    monkeypatch.setattr(cli.sys.stdin, "isatty", lambda: True)
+    rc = run(["--home-base", str(home_base), "--no-verify", "--harness", "pi"])
+    assert rc == 0
+    out = capsys.readouterr().out
+    assert "skipped at the confirmation prompt" in out
+    assert not (home_base / ".pi").exists()
+    assert not (home_base / ".config/moat-harness-conf/env.sh").exists()
+
+
+def test_confirmation_default_yes_on_bare_enter(monkeypatch: pytest.MonkeyPatch, home_base) -> None:
+    """Bare Enter at the confirmation prompt accepts (default yes); the key
+    then comes from the environment without a key prompt."""
+    monkeypatch.setenv("LLM_GATEWAY_KEY", KEY_GATEWAY)
+    monkeypatch.setattr("builtins.input", lambda prompt="": "")
+    monkeypatch.setattr(cli.sys.stdin, "isatty", lambda: True)
+    rc = run(
+        [
+            "--home-base",
+            str(home_base),
+            "--no-verify",
+            "--harness",
+            "pi",
+            "--provider",
+            "llm-gateway",
+        ]
+    )
+    assert rc == 0
+    env_text = (home_base / ".config/moat-harness-conf/env.sh").read_text("utf-8")
+    assert f"export LLM_GATEWAY_KEY={KEY_GATEWAY}" in env_text
+
+
+def test_confirmed_env_key_skips_key_prompt(monkeypatch: pytest.MonkeyPatch, home_base) -> None:
+    """A confirmed provider whose key is in the environment is configured
+    from the env var and never shown a key prompt."""
+    monkeypatch.setenv("LLM_GATEWAY_KEY", KEY_GATEWAY)
+
+    def fail_prompt(prompt: str = "") -> str:
+        raise AssertionError("key prompt must not be shown when the env key is set")
+
+    monkeypatch.setattr(cli.getpass, "getpass", fail_prompt)
+    monkeypatch.setattr("builtins.input", lambda prompt="": "y")
+    monkeypatch.setattr(cli.sys.stdin, "isatty", lambda: True)
+    rc = run(
+        [
+            "--home-base",
+            str(home_base),
+            "--no-verify",
+            "--harness",
+            "pi",
+            "--provider",
+            "llm-gateway",
+        ]
+    )
+    assert rc == 0
+    env_text = (home_base / ".config/moat-harness-conf/env.sh").read_text("utf-8")
+    assert f"export LLM_GATEWAY_KEY={KEY_GATEWAY}" in env_text
+
+
+def test_ask_yes_no_parsing(monkeypatch: pytest.MonkeyPatch, capsys) -> None:
+    """_ask_yes_no accepts y/yes/n/no, reprompts on junk, and bare Enter
+    picks the default."""
+    answers = iter(["maybe", "y"])
+    monkeypatch.setattr("builtins.input", lambda prompt="": next(answers))
+    assert cli._ask_yes_no("Configure?") is True
+    assert "Please answer" in capsys.readouterr().out
+
+    monkeypatch.setattr("builtins.input", lambda prompt="": "no")
+    assert cli._ask_yes_no("Configure?") is False
+
+    monkeypatch.setattr("builtins.input", lambda prompt="": "")
+    assert cli._ask_yes_no("Configure?", default=False) is False
 
 
 def test_home_base_printed_exactly_once(keys_env, home_base, mock_validate, capsys) -> None:

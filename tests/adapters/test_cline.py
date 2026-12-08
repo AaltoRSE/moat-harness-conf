@@ -6,9 +6,8 @@ import json
 import re
 from pathlib import Path
 
-from moat_harness_conf.adapters._base import ProviderSelection
 from moat_harness_conf.adapters.cline import ClineAdapter
-from moat_harness_conf.providers import ProviderRegistry
+from moat_harness_conf.models import ProviderRegistry, ProviderSelection
 from tests.conftest import (
     KEY_AZURE,
     KEY_GATEWAY,

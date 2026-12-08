@@ -27,44 +27,13 @@ from __future__ import annotations
 
 import shutil
 from abc import ABC, abstractmethod
-from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
 from ..logging_setup import get_logger
 from ..merge import dump_json, dump_toml, load_json, load_toml
-from ..providers import ProviderProfile
-
-
-@dataclass
-class ProviderSelection:
-    """One selected provider together with its API key."""
-
-    profile: ProviderProfile
-    key: str
-
-
-@dataclass
-class AdapterReport:
-    """Uniform outcome of one adapter run."""
-
-    harness: str
-    status: str = "no-change"  # created | updated | no-change | failed
-    files_created: List[str] = field(default_factory=list)
-    files_updated: List[str] = field(default_factory=list)
-    files_unchanged: List[str] = field(default_factory=list)
-    backups: List[str] = field(default_factory=list)
-    key_mode: str = "env-ref"  # env-ref | literal
-    parse_check: str = "not-run"  # ok | failed:<reason> | skipped (dry-run)
-    provider_status: Dict[str, str] = field(default_factory=dict)
-    warnings: List[str] = field(default_factory=list)
-    manual_notes: List[str] = field(default_factory=list)
-    error: Optional[str] = None
-
-    @property
-    def ok(self) -> bool:
-        return self.error is None
+from ..models import AdapterReport, ProviderProfile, ProviderSelection
 
 
 class Adapter(ABC):

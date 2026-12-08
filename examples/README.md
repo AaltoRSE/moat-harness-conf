@@ -9,7 +9,7 @@ specifications are deployment-specific.
 |---|---|
 | `providers-minimal.json` | The minimum with an explicit catalog: one OpenAI-compatible gateway with bearer auth and a single model. |
 | `providers-discovery.json` | **Discovery mode:** no `models`/`default_model` — moat-harness-conf queries `GET {base_url}/models` and configures the models the endpoint reports. |
-| `providers.json` | Two providers (a bearer gateway and a header-auth Azure-APIM-style endpoint) using every field, including the optional `pi_api`, `opencode_npm`, `codex_disable_response_storage`, and `codex_profile`. |
+| `providers.json` | Two providers (a bearer gateway and a header-auth Azure-APIM-style endpoint) using every field, including the optional `adapter_settings` blocks (`pi.api`, `opencode.npm`, `codex.disable_response_storage`, `codex.profile`). |
 
 The specification is validated strictly whenever `moat-harness-conf` runs —
 unknown keys, missing fields, bad types, duplicate names, and a

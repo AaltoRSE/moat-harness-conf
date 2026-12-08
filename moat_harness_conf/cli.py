@@ -31,10 +31,9 @@ from .home import (
 )
 from .httpcheck import check_anthropic_messages, check_provider, discover_models
 from .logging_setup import get_logger, setup_logging
+from .models import ModelInfo, ProviderProfile
 from .providers import (
     SPEC_ENV_VAR,
-    ModelInfo,
-    ProviderProfile,
     SpecificationError,
     load_provider_specification,
 )
@@ -91,10 +90,11 @@ _BANNER = r"""
    the agents. If you want to configure agents in your own home
    directory, run this tool with "--init-home-dir".
 
-   API keys are read from the environment when already set;
-   otherwise each provider's key is requested once. Leave a key
-   prompt empty to skip that provider. You can re-run the tool at
-   any time to re-configure the harnesses.
+   Each provider is offered for configuration in turn; answer no
+   to skip one. Keys are read from the environment when already
+   set; otherwise the provider's key is requested once.
+   Leave a key prompt empty to skip that provider. You can
+   re-run the tool at any time to re-configure the harnesses.
 """
 
 
@@ -110,7 +110,11 @@ def _print_banner() -> None:
 
 def _check_dependencies() -> Optional[str]:
     missing = []
-    for module, pip_name in (("tomlkit", "tomlkit"), ("ruamel.yaml", "ruamel.yaml")):
+    for module, pip_name in (
+        ("tomlkit", "tomlkit"),
+        ("ruamel.yaml", "ruamel.yaml"),
+        ("jsonschema", "jsonschema"),
+    ):
         try:
             __import__(module)
         except ImportError:
@@ -257,23 +261,60 @@ class UsageError(Exception):
 # ----------------------------------------------------------------------
 
 
+def _ask_yes_no(question: str, default: bool = True) -> bool:
+    """Ask a yes/no question on stdin; bare Enter picks the default.
+
+    Accepts ``y``/``yes``/``n``/``no`` case-insensitively; anything else
+    re-asks. Never used in non-interactive runs (callers gate on the TTY
+    check first, so this must never hang a pipeline).
+    """
+    hint = "[Y/n]" if default else "[y/N]"
+    while True:
+        answer = input(f"{question} {hint}: ").strip().lower()
+        if not answer:
+            return default
+        if answer in ("y", "yes"):
+            return True
+        if answer in ("n", "no"):
+            return False
+        print("Please answer 'y' or 'n'.")
+
+
 def collect_keys(
     profiles: Sequence[ProviderProfile],
     stdin_is_tty: bool,
     prompt_fn=None,
-) -> Tuple[List[ProviderSelection], List[ProviderProfile]]:
-    """Gather each selected provider's key: env var first, then hidden prompt.
+    confirm_fn=None,
+) -> Tuple[List[ProviderSelection], List[Tuple[ProviderProfile, str]]]:
+    """Offer each provider for configuration, then gather its key.
 
-    Keys are never accepted as CLI arguments. In non-interactive mode (stdin
-    not a TTY) a missing env var is a hard error for that provider. An empty
-    answer at the interactive prompt **skips** that provider: it is returned
-    in ``skipped`` and never configured, so the caller can tell the user to
-    re-run the tool once the key has been retrieved.
+    In interactive runs (stdin a TTY) every provider — including one whose
+    key is already in the environment — is first offered for configuration:
+    declining skips it exactly like an empty key answer. A confirmed
+    provider takes its key from its environment variable when set (no key
+    prompt) and otherwise from the hidden prompt. Keys are never accepted as
+    CLI arguments. In non-interactive mode nothing is asked: the
+    confirmation is skipped and a missing env var is a hard error for that
+    provider. An empty answer at the key prompt skips the provider too.
+
+    Returns ``(selections, skipped)`` where ``skipped`` holds
+    ``(profile, reason)`` pairs with reason ``"declined"`` (no at the
+    confirmation prompt) or ``"empty-key"`` (empty answer at the key
+    prompt), so the caller can print an accurate note for each.
     """
     prompt_fn = prompt_fn if prompt_fn is not None else getpass.getpass
+    confirm_fn = confirm_fn if confirm_fn is not None else _ask_yes_no
     selections: List[ProviderSelection] = []
-    skipped: List[ProviderProfile] = []
+    skipped: List[Tuple[ProviderProfile, str]] = []
     for profile in profiles:
+        if stdin_is_tty:
+            logger.debug("asking whether to configure provider '%s'", profile.name)
+            if not confirm_fn(f"Configure provider '{profile.name}' ({profile.display_name})?"):
+                logger.debug(
+                    "provider '%s' skipped: declined at the confirmation prompt", profile.name
+                )
+                skipped.append((profile, "declined"))
+                continue
         key = os.environ.get(profile.api_key_env, "").strip()
         if key:
             logger.debug("provider '%s': key taken from $%s", profile.name, profile.api_key_env)
@@ -290,7 +331,7 @@ def collect_keys(
         ).strip()
         if not key:
             logger.debug("provider '%s' skipped: empty answer at key prompt", profile.name)
-            skipped.append(profile)
+            skipped.append((profile, "empty-key"))
             continue
         logger.debug("provider '%s': key received from interactive prompt", profile.name)
         selections.append(ProviderSelection(profile=profile, key=key))
@@ -517,20 +558,28 @@ def run(argv: Optional[Sequence[str]] = None) -> int:
         print(f"error: {exc}", file=sys.stderr)
         return EXIT_USAGE
 
-    # An empty answer at the key prompt skips that provider entirely: no
-    # adapter entry, no validation, no env-file entry. The user is told they
-    # can re-run the tool once the key has been retrieved.
-    for profile in skipped_profiles:
-        logger.debug("provider '%s' skipped: no API key entered", profile.name)
-        print(
-            f"note: no API key entered for provider '{profile.name}' "
-            f"({profile.api_key_env}); endpoint not configured — re-run "
-            "moat-harness-conf after retrieving the key to configure it"
-        )
+    # A provider is skipped entirely (no adapter entry, no validation, no
+    # env-file entry) when it is declined at the confirmation prompt or its
+    # key prompt is answered empty. The user is told they can re-run the tool.
+    for profile, reason in skipped_profiles:
+        if reason == "declined":
+            logger.debug("provider '%s' skipped: declined at the confirmation prompt", profile.name)
+            print(
+                f"note: provider '{profile.name}' skipped at the confirmation "
+                "prompt; endpoint not configured — re-run moat-harness-conf "
+                "to configure it"
+            )
+        else:
+            logger.debug("provider '%s' skipped: no API key entered", profile.name)
+            print(
+                f"note: no API key entered for provider '{profile.name}' "
+                f"({profile.api_key_env}); endpoint not configured — re-run "
+                "moat-harness-conf after retrieving the key to configure it"
+            )
     if not selections:
         print(
-            "No API keys were entered, so no endpoints were configured. "
-            "Re-run moat-harness-conf after retrieving the key(s) to configure them."
+            "No providers were configured, so no endpoints were set up. "
+            "Re-run moat-harness-conf to configure them."
         )
         return EXIT_OK
 

@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
 
 from .logging_setup import get_logger
-from .providers import ProviderProfile
+from .models import ProviderProfile
 
 #: All debugging output goes through Python's ``logging`` (see
 #: ``logging_setup.py``); this module traces home-base resolution and every

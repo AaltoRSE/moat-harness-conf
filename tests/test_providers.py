@@ -7,12 +7,15 @@ from pathlib import Path
 
 import pytest
 
-from moat_harness_conf.providers import (
+from moat_harness_conf.models import (
     AUTH_BEARER,
     AUTH_HEADER,
-    SPEC_ENV_VAR,
+    AdapterSetting,
     ModelInfo,
     ProviderProfile,
+)
+from moat_harness_conf.providers import (
+    SPEC_ENV_VAR,
     SpecificationError,
     load_provider_specification,
 )
@@ -131,45 +134,111 @@ def test_header_auth_requires_auth_header(tmp_path: Path) -> None:
 def test_unknown_auth_style_rejected(tmp_path: Path) -> None:
     spec = copy.deepcopy(TEST_SPEC)
     spec["providers"][0]["auth"] = "cookie"
-    with pytest.raises(SpecificationError, match="'auth'"):
+    with pytest.raises(SpecificationError, match="is not one of"):
         load_provider_specification(write_spec(tmp_path / "p.json", spec))
 
 
 def test_invalid_provider_name_rejected(tmp_path: Path) -> None:
     spec = copy.deepcopy(TEST_SPEC)
     spec["providers"][0]["name"] = "Has Space"
-    with pytest.raises(SpecificationError, match="'name'"):
+    with pytest.raises(SpecificationError, match="does not match"):
         load_provider_specification(write_spec(tmp_path / "p.json", spec))
 
 
-def test_codex_profile_defaults_to_provider_name(tmp_path: Path) -> None:
-    registry = load_provider_specification(write_spec(tmp_path / "p.json"))
-    assert registry.get("llm-gateway").codex_profile == "llm-gateway"
-    assert registry.get("azure").codex_profile == "azure"
+def test_codex_profile_effective_names_unique_against_provider_name(tmp_path: Path) -> None:
+    """The loader checks the *effective* codex -p names: an explicit
+    codex.profile may not collide with another provider's (defaulted) name."""
+    spec = copy.deepcopy(TEST_SPEC)
+    spec["providers"][1]["adapter_settings"]["codex"]["profile"] = "llm-gateway"
+    with pytest.raises(SpecificationError, match="codex_profile"):
+        load_provider_specification(write_spec(tmp_path / "p.json", spec))
 
 
 def test_codex_profile_override(tmp_path: Path) -> None:
     spec = copy.deepcopy(TEST_SPEC)
-    spec["providers"][0]["codex_profile"] = "gateway"
+    spec["providers"][0]["adapter_settings"]["codex"]["profile"] = "gateway"
     registry = load_provider_specification(write_spec(tmp_path / "p.json", spec))
-    assert registry.get("llm-gateway").codex_profile == "gateway"
-    # the other provider still derives its profile name from its own name
-    assert registry.get("azure").codex_profile == "azure"
+    assert registry.get("llm-gateway").adapter_settings["codex"].values["profile"] == "gateway"
+    # the other provider's codex settings carry no profile key: the codex
+    # adapter defaults the overlay name to the provider name (see test_codex.py)
+    assert "profile" not in registry.get("azure").adapter_settings["codex"].values
 
 
 def test_invalid_codex_profile_rejected(tmp_path: Path) -> None:
     spec = copy.deepcopy(TEST_SPEC)
-    spec["providers"][0]["codex_profile"] = "Not Valid!"
-    with pytest.raises(SpecificationError, match="codex_profile"):
+    spec["providers"][0]["adapter_settings"]["codex"]["profile"] = "Not Valid!"
+    with pytest.raises(SpecificationError, match=r"adapter_settings\.codex\.profile"):
         load_provider_specification(write_spec(tmp_path / "p.json", spec))
 
 
 def test_duplicate_codex_profile_names_rejected(tmp_path: Path) -> None:
     spec = copy.deepcopy(TEST_SPEC)
-    spec["providers"][0]["codex_profile"] = "same"
-    spec["providers"][1]["codex_profile"] = "same"
+    spec["providers"][0]["adapter_settings"]["codex"]["profile"] = "same"
+    spec["providers"][1]["adapter_settings"]["codex"]["profile"] = "same"
     with pytest.raises(SpecificationError, match="codex_profile"):
         load_provider_specification(write_spec(tmp_path / "p.json", spec))
+
+
+def test_adapter_settings_parsed(tmp_path: Path) -> None:
+    """adapter_settings blocks are stored verbatim as AdapterSetting objects."""
+    registry = load_provider_specification(write_spec(tmp_path / "p.json"))
+    gw = registry.get("llm-gateway")
+    assert gw.adapter_settings == {
+        "pi": AdapterSetting(adapter="pi", values={"api": "openai-completions"}),
+        "opencode": AdapterSetting(adapter="opencode", values={"npm": "@ai-sdk/openai-compatible"}),
+        "codex": AdapterSetting(adapter="codex", values={"disable_response_storage": False}),
+    }
+    az = registry.get("azure")
+    assert az.adapter_settings == {
+        "pi": AdapterSetting(adapter="pi", values={"api": "openai-responses"}),
+        "opencode": AdapterSetting(adapter="opencode", values={"npm": "@ai-sdk/openai"}),
+        "codex": AdapterSetting(adapter="codex", values={"disable_response_storage": True}),
+    }
+
+
+def test_adapter_settings_must_be_object(tmp_path: Path) -> None:
+    spec = copy.deepcopy(TEST_SPEC)
+    spec["providers"][0]["adapter_settings"] = "nope"
+    with pytest.raises(
+        SpecificationError, match="adapter_settings: 'nope' is not of type 'object'"
+    ):
+        load_provider_specification(write_spec(tmp_path / "p.json", spec))
+    spec["providers"][0]["adapter_settings"] = {"pi": "nope"}
+    with pytest.raises(
+        SpecificationError, match=r"adapter_settings\.pi: 'nope' is not of type 'object'"
+    ):
+        load_provider_specification(write_spec(tmp_path / "p.json", spec))
+
+
+def test_unknown_adapter_name_rejected(tmp_path: Path) -> None:
+    spec = copy.deepcopy(TEST_SPEC)
+    spec["providers"][0]["adapter_settings"]["openai"] = {}
+    with pytest.raises(
+        SpecificationError, match=r"unknown key\(s\) openai; valid keys: codex, opencode, pi"
+    ):
+        load_provider_specification(write_spec(tmp_path / "p.json", spec))
+
+
+def test_unknown_adapter_setting_rejected(tmp_path: Path) -> None:
+    spec = copy.deepcopy(TEST_SPEC)
+    spec["providers"][0]["adapter_settings"]["pi"]["ap"] = "x"
+    with pytest.raises(SpecificationError, match=r"unknown key\(s\) ap; valid keys: api"):
+        load_provider_specification(write_spec(tmp_path / "p.json", spec))
+
+
+def test_renamed_flat_keys_get_migration_hint(tmp_path: Path) -> None:
+    """Old flat per-provider keys are rejected, with a pointer at their new
+    home inside the 'adapter_settings' block."""
+    for old_key, new_path in (
+        ("pi_api", "adapter_settings.pi.api"),
+        ("opencode_npm", "adapter_settings.opencode.npm"),
+        ("codex_disable_response_storage", "adapter_settings.codex.disable_response_storage"),
+        ("codex_profile", "adapter_settings.codex.profile"),
+    ):
+        spec = copy.deepcopy(TEST_SPEC)
+        spec["providers"][0][old_key] = "x"
+        with pytest.raises(SpecificationError, match=f"moved into '{new_path}'"):
+            load_provider_specification(write_spec(tmp_path / "p.json", spec))
 
 
 def test_duplicate_names_rejected(tmp_path: Path) -> None:
@@ -204,6 +273,15 @@ def test_error_message_identifies_file_and_provider(tmp_path: Path) -> None:
     assert "azure" in str(excinfo.value)
 
 
+def test_embedded_schema_is_valid() -> None:
+    """The embedded JSON Schema itself must validate (guards against typos)."""
+    from jsonschema import Draft202012Validator
+
+    from moat_harness_conf.schemas import SPEC_SCHEMA
+
+    Draft202012Validator.check_schema(SPEC_SCHEMA)
+
+
 def test_optional_fields_have_defaults(tmp_path: Path, registry) -> None:
     """A minimal spec parses with derived/optional fields defaulted."""
     minimal = {
@@ -228,9 +306,8 @@ def test_optional_fields_have_defaults(tmp_path: Path, registry) -> None:
     registry = load_provider_specification(write_spec(tmp_path / "p.json", minimal))
     profile = registry.get("minimal")
     assert profile.display_name == "minimal"
-    assert profile.pi_api == "openai-completions"
-    assert profile.opencode_npm == "@ai-sdk/openai-compatible"
-    assert profile.codex_disable_response_storage is False
+    # no adapter_settings in the spec: consuming adapters apply their defaults
+    assert profile.adapter_settings == {}
 
 
 def test_provider_profile_direct_validation() -> None:

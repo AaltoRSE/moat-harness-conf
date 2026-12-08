@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 from moat_harness_conf.adapters.oh_my_pi import OhMyPiAdapter
-from moat_harness_conf.providers import ProviderRegistry
+from moat_harness_conf.models import ProviderRegistry
 from tests.conftest import KEY_GATEWAY, assert_no_secret_outside_env_file
 
 

@@ -18,7 +18,7 @@ from moat_harness_conf.httpcheck import (
     check_provider,
     discover_models,
 )
-from moat_harness_conf.providers import AUTH_BEARER, ProviderProfile
+from moat_harness_conf.models import AUTH_BEARER, ProviderProfile
 
 SECRET = secrets.token_hex(24)
 

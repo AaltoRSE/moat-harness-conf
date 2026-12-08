@@ -24,7 +24,8 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from .home import mask_key
 from .logging_setup import get_logger
-from .providers import AUTH_BEARER, AUTH_HEADER, NETWORK_HINT, ModelInfo, ProviderProfile
+from .models import AUTH_BEARER, AUTH_HEADER, ModelInfo, ProviderProfile
+from .providers import NETWORK_HINT
 
 #: Connection-level debugging goes through ``logging`` (see ``logging_setup.py``):
 #: every request logs method/URL/timeout/auth-style and the outcome. Headers are

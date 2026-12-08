@@ -21,10 +21,11 @@
           "max_output_tokens": 8192
         }
       ],
-      "pi_api": "openai-completions",
-      "opencode_npm": "@ai-sdk/openai-compatible",
-      "codex_disable_response_storage": false,
-      "codex_profile": "gateway"
+      "adapter_settings": {
+        "pi": {"api": "openai-completions"},
+        "opencode": {"npm": "@ai-sdk/openai-compatible"},
+        "codex": {"disable_response_storage": false, "profile": "gateway"}
+      }
     },
     {
       "name": "azure",
@@ -42,9 +43,11 @@
           "max_output_tokens": 8192
         }
       ],
-      "pi_api": "openai-responses",
-      "opencode_npm": "@ai-sdk/openai",
-      "codex_disable_response_storage": true
+      "adapter_settings": {
+        "pi": {"api": "openai-responses"},
+        "opencode": {"npm": "@ai-sdk/openai"},
+        "codex": {"disable_response_storage": true}
+      }
     }
   ]
 }

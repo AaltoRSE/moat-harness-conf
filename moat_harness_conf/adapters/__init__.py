@@ -10,7 +10,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Dict, List, Type
 
-from ._base import Adapter, AdapterReport, ProviderSelection
+from ..models import AdapterReport, ProviderSelection
+from ._base import Adapter
 from .aider import AiderAdapter
 from .claude import ClaudeAdapter
 from .cline import ClineAdapter

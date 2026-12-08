@@ -69,10 +69,11 @@ Ready-made examples are in [`examples/`](examples/) — start from
         {"id": "acme/model-7b", "display_name": "Acme 7B",
          "context_window": 131072, "max_output_tokens": 8192}
       ],
-      "pi_api": "openai-completions",
-      "opencode_npm": "@ai-sdk/openai-compatible",
-      "codex_disable_response_storage": false,
-      "codex_profile": "my-gateway"
+      "adapter_settings": {
+        "pi": {"api": "openai-completions"},
+        "opencode": {"npm": "@ai-sdk/openai-compatible"},
+        "codex": {"disable_response_storage": false, "profile": "my-gateway"}
+      }
     }
   ]
 }
@@ -80,9 +81,14 @@ Ready-made examples are in [`examples/`](examples/) — start from
 
 - Required provider fields: `name`, `base_url`, `api_key_env`, `auth`
   (`bearer` or `header`); `auth_header` is required for `header` auth. The
-  remaining fields are optional; `codex_profile` overrides the name under
-  which the provider is selectable in codex via `codex -p <name>` (it
-  defaults to `name` and must be unique across the specification).
+  remaining fields are optional. `adapter_settings` collects the
+  harness-specific settings under the adapter that consumes them (omitted
+  settings fall back to defaults): `pi.api` (the pi/oh-my-pi `api` field,
+  default `openai-completions`), `opencode.npm` (the opencode npm package,
+  default `@ai-sdk/openai-compatible`), and `codex.disable_response_storage`
+  (default `false`) + `codex.profile` — the name under which the provider is
+  selectable in codex via `codex -p <name>` (it defaults to `name` and must
+  be unique across the specification).
 - Validation is strict: unknown keys, missing fields, bad types, duplicate
   names, and a `default_model` missing from an explicit `models` list are
   usage errors that name the offending key.
@@ -103,13 +109,15 @@ Ready-made examples are in [`examples/`](examples/) — start from
 
 ## Keys
 
-- Keys are taken from the provider's environment variable if set, otherwise
-  via an interactive hidden prompt. **Keys are never accepted as CLI
-  arguments.** If stdin is not a TTY and the env var is missing, that is a
-  hard error.
-- An empty answer at the prompt skips that provider (the rest proceed); a
-  note explains that re-running the tool after retrieving the key will
-  configure it. If every key is left empty, nothing is written.
+- In an interactive run each provider is first offered for configuration
+  (`Configure provider '<name>' (<display name>)? [Y/n]` — bare Enter
+  defaults to yes; answering no skips it). Keys are then taken from the
+  provider's environment variable if set, otherwise via an interactive
+  hidden prompt. **Keys are never accepted as CLI arguments.** If stdin is
+  not a TTY nothing is asked: a missing env var is a hard error.
+- An empty answer at the key prompt skips that provider (the rest proceed);
+  a note explains that re-running the tool after retrieving the key will
+  configure it. If every provider is skipped, nothing is written.
 - Each key is persisted exactly once, in the managed env file
   `<base>/.config/moat-harness-conf/env.sh` (mode 0600), which is sourced by a
   guarded block appended to `.bashrc` and `.zshrc` in the base. A few

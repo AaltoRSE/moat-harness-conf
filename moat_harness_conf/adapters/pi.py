@@ -52,9 +52,13 @@ from __future__ import annotations
 from typing import Any, Dict, List
 
 from ..merge import ensure_table
-from ..providers import AUTH_BEARER, AUTH_HEADER
+from ..models import AUTH_BEARER, AUTH_HEADER
 from . import _base
 from ._base import AdapterReport, ProviderSelection
+
+#: Default for the ``api`` provider field when the specification declares no
+#: ``adapter_settings.pi.api`` (defaults are applied here, adapter-side).
+DEFAULT_API = "openai-completions"
 
 
 class PiFamilyAdapter(_base.Adapter):
@@ -110,7 +114,10 @@ class PiFamilyAdapter(_base.Adapter):
         # Own fields are set deterministically; unknown sibling keys inside the
         # provider entry (e.g. "compat") are preserved.
         entry["baseUrl"] = profile.base_url
-        entry["api"] = profile.pi_api
+        # pi settings apply to the whole pi family, under the "pi" settings
+        # namespace (oh-my-pi shares it; see schemas.ADAPTER_SETTING_SCHEMAS).
+        setting = profile.adapter_settings.get("pi")
+        entry["api"] = setting.values.get("api", DEFAULT_API) if setting else DEFAULT_API
         if profile.auth == AUTH_BEARER:
             entry["apiKey"] = "$" + profile.api_key_env
         elif profile.auth == AUTH_HEADER:

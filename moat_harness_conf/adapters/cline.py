@@ -54,7 +54,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any, Dict
 
-from ..providers import AUTH_BEARER, AUTH_HEADER, ProviderProfile
+from ..models import AUTH_BEARER, AUTH_HEADER, ProviderProfile
 from . import _base
 from ._base import AdapterReport
 

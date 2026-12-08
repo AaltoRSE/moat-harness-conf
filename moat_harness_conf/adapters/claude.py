@@ -69,7 +69,7 @@ from __future__ import annotations
 from typing import Any, Dict
 
 from ..httpcheck import ANTHROPIC_MESSAGES_SUFFIX, anthropic_base_url_for
-from ..providers import AUTH_BEARER, AUTH_HEADER, ProviderProfile
+from ..models import AUTH_BEARER, AUTH_HEADER, ProviderProfile
 from . import _base
 from ._base import AdapterReport
 
