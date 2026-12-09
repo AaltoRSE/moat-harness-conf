@@ -85,7 +85,7 @@ jobs:
 
       - name: Tar up the release
         working-directory: dist
-        run: tar -c -f ${{ env.MOAT_HARNESS_CONF_TAR }} moat-harness-conf LICENSE README.md
+        run: tar -c -z -f ${{ env.MOAT_HARNESS_CONF_TAR }} moat-harness-conf LICENSE README.md
 
       - name: Upload built release as an artifact
         uses: actions/upload-artifact@v7
