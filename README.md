@@ -70,7 +70,7 @@ Ready-made examples are in [`examples/`](examples/) — start from
          "context_window": 131072, "max_output_tokens": 8192}
       ],
       "adapter_settings": {
-        "pi": {"api": "openai-completions"},
+        "pi": {"api": "openai-completions", "input": ["text", "image"]},
         "opencode": {"npm": "@ai-sdk/openai-compatible"},
         "codex": {"disable_response_storage": false, "profile": "my-gateway"}
       }
@@ -84,7 +84,10 @@ Ready-made examples are in [`examples/`](examples/) — start from
   remaining fields are optional. `adapter_settings` collects the
   harness-specific settings under the adapter that consumes them (omitted
   settings fall back to defaults): `pi.api` (the pi/oh-my-pi `api` field,
-  default `openai-completions`), `opencode.npm` (the opencode npm package,
+  default `openai-completions`), `pi.input` (the pi/oh-my-pi default model
+  input modalities, `text` and/or `image`, written to models that declare
+  no `input` of their own — default `["text", "image"]`),
+  `opencode.npm` (the opencode npm package,
   default `@ai-sdk/openai-compatible`), and `codex.disable_response_storage`
   (default `false`) + `codex.profile` — the name under which the provider is
   selectable in codex via `codex -p <name>` (it defaults to `name` and must

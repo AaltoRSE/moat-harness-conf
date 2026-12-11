@@ -54,11 +54,24 @@ RENAMED_PROVIDER_KEYS = {
     "codex_profile": "adapter_settings.codex.profile",
 }
 
+#: Model input modalities pi accepts on a model entry's ``input`` field
+#: (verified against pi's bundled model schema). The spec's
+#: ``adapter_settings.pi.input`` may list any non-empty subset, in any order.
+PI_INPUT_MODALITIES = ["text", "image"]
+
 #: Harness-specific settings accepted in ``adapter_settings``, keyed by adapter
 #: name. ``pi`` settings apply to the whole pi family (oh-my-pi shares the
 #: schema); setting names use the harness's own terminology.
 ADAPTER_SETTING_SCHEMAS: Dict[str, Dict[str, Any]] = {
-    "pi": {"api": {"type": "string", "pattern": _NONEMPTY_PATTERN}},
+    "pi": {
+        "api": {"type": "string", "pattern": _NONEMPTY_PATTERN},
+        "input": {
+            "type": "array",
+            "items": {"enum": PI_INPUT_MODALITIES},
+            "minItems": 1,
+            "uniqueItems": True,
+        },
+    },
     "opencode": {"npm": {"type": "string", "pattern": _NONEMPTY_PATTERN}},
     "codex": {
         "disable_response_storage": {"type": "boolean"},

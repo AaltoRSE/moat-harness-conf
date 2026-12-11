@@ -229,7 +229,7 @@ Schema (all fields shown; optional ones noted):
          "context_window": 1048576, "max_output_tokens": 65536}
       ],
       "adapter_settings": {
-        "pi": {"api": "openai-completions"},
+        "pi": {"api": "openai-completions", "input": ["text", "image"]},
         "opencode": {"npm": "@ai-sdk/openai-compatible"},
         "codex": {"disable_response_storage": false, "profile": "gateway"}
       }
@@ -243,7 +243,10 @@ Schema (all fields shown; optional ones noted):
   `auth_header` (required for `header` auth), `adapter_settings`
   (harness-specific settings keyed by adapter name, using each harness's own
   terminology: `pi.api` — the pi/oh-my-pi `api` field, default
-  `openai-completions`, applies to the whole pi family; `opencode.npm` —
+  `openai-completions`, applies to the whole pi family; `pi.input` — the
+  default model input modalities (`text`/`image`) written to models that
+  declare no `input` of their own, default `["text", "image"]`;
+  `opencode.npm` —
   default `@ai-sdk/openai-compatible`; `codex.disable_response_storage` —
   default `false`; `codex.profile` — the name under which the provider is
   selectable in codex via `codex -p <name>`; defaults to `name`, must be

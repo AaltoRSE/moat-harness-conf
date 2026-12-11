@@ -22,7 +22,7 @@
         }
       ],
       "adapter_settings": {
-        "pi": {"api": "openai-completions"},
+        "pi": {"api": "openai-completions", "input": ["text", "image"]},
         "opencode": {"npm": "@ai-sdk/openai-compatible"},
         "codex": {"disable_response_storage": false, "profile": "gateway"}
       }
@@ -44,7 +44,7 @@
         }
       ],
       "adapter_settings": {
-        "pi": {"api": "openai-responses"},
+        "pi": {"api": "openai-responses", "input": ["text", "image"]},
         "opencode": {"npm": "@ai-sdk/openai"},
         "codex": {"disable_response_storage": true}
       }

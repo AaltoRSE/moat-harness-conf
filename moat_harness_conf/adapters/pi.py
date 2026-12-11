@@ -22,6 +22,14 @@ its bundled docs):
   auth check accepts a *present* ``apiKey`` with no ``$ENV`` references — an
   empty string resolves to ``""`` and never throws — while an absent ``apiKey``
   would leave the provider unconfigured ("No API key for …").
+* Model entries carry an ``input`` field — the modalities pi may send the
+  model; the bundled model schema accepts exactly ``["text", "image"]``
+  (unknown values fail models.json validation) and defaults to
+  ``["text"]`` when a model omits it. moat-harness-conf writes ``input``
+  explicitly: per provider from ``adapter_settings.pi.input`` in the
+  specification, falling back to ``["text", "image"]`` (models are assumed
+  multimodal unless the specification says otherwise); a pre-existing
+  per-model ``input`` always wins.
 * The startup model selection lives in ``<agent-dir>/settings.json``:
   ``defaultProvider`` (a provider id from ``models.json``) and ``defaultModel``
   (a model id). Verified against the installed pi distribution (bundled
@@ -59,6 +67,14 @@ from ._base import AdapterReport, ProviderSelection
 #: Default for the ``api`` provider field when the specification declares no
 #: ``adapter_settings.pi.api`` (defaults are applied here, adapter-side).
 DEFAULT_API = "openai-completions"
+
+#: Default for each model's ``input`` field (the modalities pi may send the
+#: model) when neither a pre-existing model entry nor the specification
+#: (``adapter_settings.pi.input``) declares one. Defaults to both text and
+#: image — institutional gateways typically front multimodal models; a
+#: text-only catalog can opt out per provider via the specification. pi
+#: accepts only these two values, so nothing else is ever written.
+DEFAULT_INPUT = ["text", "image"]
 
 
 class PiFamilyAdapter(_base.Adapter):
@@ -118,6 +134,15 @@ class PiFamilyAdapter(_base.Adapter):
         # namespace (oh-my-pi shares it; see schemas.ADAPTER_SETTING_SCHEMAS).
         setting = profile.adapter_settings.get("pi")
         entry["api"] = setting.values.get("api", DEFAULT_API) if setting else DEFAULT_API
+        # Default input modalities for this provider's models: the spec's
+        # adapter_settings.pi.input when declared, else DEFAULT_INPUT. Copied
+        # so the spec's list (or the module default) is never aliased into
+        # several model entries.
+        default_input: List[str] = (
+            list(setting.values["input"])
+            if setting and "input" in setting.values
+            else list(DEFAULT_INPUT)
+        )
         if profile.auth == AUTH_BEARER:
             entry["apiKey"] = "$" + profile.api_key_env
         elif profile.auth == AUTH_HEADER:
@@ -143,7 +168,9 @@ class PiFamilyAdapter(_base.Adapter):
             target = by_id.get(model.id, {})
             target["id"] = model.id
             target.setdefault("name", model.display_name)
-            target.setdefault("input", ["text"])
+            # Pre-existing per-model input declarations always win; the
+            # provider default (spec or DEFAULT_INPUT) fills the rest.
+            target.setdefault("input", default_input)
             # Discovered catalogs may lack limit metadata (0 = unknown): omit
             # the fields rather than writing zeroes — pi then applies its own
             # defaults, and values already present in an existing entry stay.

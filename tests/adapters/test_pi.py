@@ -3,11 +3,19 @@
 from __future__ import annotations
 
 import json
+from copy import deepcopy
 from pathlib import Path
 
 from moat_harness_conf.adapters.pi import PiAdapter
 from moat_harness_conf.models import ProviderRegistry, ProviderSelection
-from tests.conftest import KEY_AZURE, KEY_GATEWAY, assert_no_secret_outside_env_file
+from moat_harness_conf.providers import load_provider_specification
+from tests.conftest import (
+    KEY_AZURE,
+    KEY_GATEWAY,
+    TEST_SPEC,
+    assert_no_secret_outside_env_file,
+    write_spec,
+)
 
 
 def _run(home: Path, selections, dry_run=False):
@@ -37,8 +45,47 @@ def test_fresh_home_creates_models_json(
     model_a = gw["models"][0]
     assert model_a["contextWindow"] == 1_048_576
     assert model_a["maxTokens"] == 65_536
+    # No adapter_settings.pi.input in the test spec: the built-in default
+    # (both text and image) fills every model without an explicit input.
+    assert all(m["input"] == ["text", "image"] for m in gw["models"])
     assert report.parse_check == "ok"
     assert_no_secret_outside_env_file(home_base, KEY_GATEWAY, KEY_AZURE)
+
+
+def test_spec_input_override(home_base: Path, tmp_path: Path) -> None:
+    """adapter_settings.pi.input replaces the built-in default for that provider."""
+    spec = deepcopy(TEST_SPEC)
+    spec["providers"][0]["adapter_settings"]["pi"]["input"] = ["text"]
+    registry = load_provider_specification(write_spec(tmp_path / "p.json", spec))
+    _run(home_base, [ProviderSelection(registry.get("llm-gateway"), KEY_GATEWAY)])
+    doc = json.loads((home_base / ".pi/agent/models.json").read_text("utf-8"))
+    assert all(m["input"] == ["text"] for m in doc["providers"]["llm-gateway"]["models"])
+
+
+def test_existing_model_input_preserved(home_base: Path, selections) -> None:
+    """A pre-existing per-model input declaration wins over the provider default."""
+    target = home_base / ".pi/agent/models.json"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(
+        json.dumps(
+            {
+                "providers": {
+                    "llm-gateway": {
+                        "baseUrl": "https://old.example/v1",
+                        "apiKey": "$LLM_GATEWAY_KEY",
+                        "models": [{"id": "example-org/model-a", "input": ["text"]}],
+                    }
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    report = _run(home_base, selections)
+    assert report.ok
+    models = json.loads(target.read_text("utf-8"))["providers"]["llm-gateway"]["models"]
+    by_id = {m["id"]: m for m in models}
+    assert by_id["example-org/model-a"]["input"] == ["text"]
+    assert by_id["example-org/model-b"]["input"] == ["text", "image"]
 
 
 def test_azure_provider_uses_custom_header(home_base: Path, selections) -> None:
