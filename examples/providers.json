@@ -34,6 +34,10 @@
       "api_key_env": "AZURE_APIM_KEY",
       "auth": "header",
       "auth_header": "Ocp-Apim-Subscription-Key",
+      "info_messages": {
+        "question_message": "Azure APIM hides its routes from unknown callers, so a wrong key looks like an unreachable endpoint.",
+        "api_key_message": "The key is the APIM subscription primary key from the Azure portal."
+      },
       "default_model": "gpt-5-2025-08-07",
       "models": [
         {

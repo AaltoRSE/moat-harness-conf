@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import re
 import sys
@@ -12,7 +13,7 @@ import tomlkit
 
 import moat_harness_conf.cli as cli
 from moat_harness_conf.cli import run
-from tests.conftest import KEY_AZURE, KEY_GATEWAY, write_spec
+from tests.conftest import KEY_AZURE, KEY_GATEWAY, TEST_SPEC, write_spec
 
 
 @pytest.fixture(autouse=True)
@@ -264,6 +265,167 @@ def test_confirmed_env_key_skips_key_prompt(monkeypatch: pytest.MonkeyPatch, hom
     assert rc == 0
     env_text = (home_base / ".config/moat-harness-conf/env.sh").read_text("utf-8")
     assert f"export LLM_GATEWAY_KEY={KEY_GATEWAY}" in env_text
+
+
+def _spec_with_info_messages(messages: dict) -> dict:
+    """The default test spec with info_messages on the first provider."""
+    spec = copy.deepcopy(TEST_SPEC)
+    spec["providers"][0]["info_messages"] = messages
+    return spec
+
+
+QUESTION_MESSAGE = "Internal gateway — for the HPC project only."
+KEY_MESSAGE = "The key is on the self-service portal."
+
+
+def test_info_messages_shown_at_prompts(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, home_base, capsys
+) -> None:
+    """question_message precedes the configure-provider question and
+    api_key_message precedes the hidden key prompt (which appears because
+    the key is not in the environment)."""
+    path = write_spec(
+        tmp_path / "providers.json",
+        _spec_with_info_messages(
+            {"question_message": QUESTION_MESSAGE, "api_key_message": KEY_MESSAGE}
+        ),
+    )
+    monkeypatch.setenv("MOAT_HARNESS_CONF_PROVIDERS", str(path))
+    monkeypatch.delenv("LLM_GATEWAY_KEY", raising=False)
+    stdout_at_question: dict = {}
+    stdout_at_prompt: dict = {}
+
+    def fake_input(prompt: str = "") -> str:
+        # Snapshot stdout as it stands when the question is about to show.
+        stdout_at_question["out"] = capsys.readouterr().out
+        return "y"
+
+    def fake_prompt(prompt: str = "") -> str:
+        # Snapshot stdout as it stands when the key prompt is about to show
+        # (the question-time snapshot was already consumed above).
+        stdout_at_prompt["out"] = capsys.readouterr().out
+        return KEY_GATEWAY
+
+    monkeypatch.setattr("builtins.input", fake_input)
+    monkeypatch.setattr(cli.getpass, "getpass", fake_prompt)
+    monkeypatch.setattr(cli.sys.stdin, "isatty", lambda: True)
+    rc = run(
+        [
+            "--home-base",
+            str(home_base),
+            "--no-verify",
+            "--harness",
+            "pi",
+            "--provider",
+            "llm-gateway",
+        ]
+    )
+    assert rc == 0
+    # The question message was on stdout before the configure question was
+    # posed; the key message only appeared afterwards, above the key prompt.
+    assert QUESTION_MESSAGE in stdout_at_question["out"]
+    assert KEY_MESSAGE not in stdout_at_question["out"]
+    assert KEY_MESSAGE in stdout_at_prompt["out"]
+    assert QUESTION_MESSAGE not in stdout_at_prompt["out"]
+
+
+def test_api_key_message_not_shown_when_env_key_present(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, home_base, capsys
+) -> None:
+    """api_key_message belongs to the key prompt: with the key already in
+    the environment no key question is asked and the message stays hidden."""
+    path = write_spec(
+        tmp_path / "providers.json",
+        _spec_with_info_messages(
+            {"question_message": QUESTION_MESSAGE, "api_key_message": KEY_MESSAGE}
+        ),
+    )
+    monkeypatch.setenv("MOAT_HARNESS_CONF_PROVIDERS", str(path))
+    monkeypatch.setenv("LLM_GATEWAY_KEY", KEY_GATEWAY)
+    monkeypatch.setattr("builtins.input", lambda prompt="": "y")
+    monkeypatch.setattr(cli.sys.stdin, "isatty", lambda: True)
+    rc = run(
+        [
+            "--home-base",
+            str(home_base),
+            "--no-verify",
+            "--harness",
+            "pi",
+            "--provider",
+            "llm-gateway",
+        ]
+    )
+    assert rc == 0
+    out = capsys.readouterr().out
+    assert QUESTION_MESSAGE in out  # the configure question was still posed
+    assert KEY_MESSAGE not in out
+
+
+def test_print_info_message_skips_blank(capsys) -> None:
+    """_print_info_message prints non-blank text and nothing for empty or
+    whitespace-only values (output unchanged without messages)."""
+    cli._print_info_message("hello")
+    cli._print_info_message("")
+    cli._print_info_message("   \n\t ")
+    assert capsys.readouterr().out == "hello\n"
+
+
+def test_empty_info_messages_print_nothing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, home_base, capsys
+) -> None:
+    """Empty and whitespace-only values mean no extra output; the configure
+    question is still posed as usual."""
+    path = write_spec(
+        tmp_path / "providers.json",
+        _spec_with_info_messages({"question_message": "   ", "api_key_message": ""}),
+    )
+    monkeypatch.setenv("MOAT_HARNESS_CONF_PROVIDERS", str(path))
+    monkeypatch.setenv("LLM_GATEWAY_KEY", KEY_GATEWAY)
+    questions: list = []
+    monkeypatch.setattr("builtins.input", lambda prompt="": questions.append(prompt) or "y")
+    monkeypatch.setattr(cli.sys.stdin, "isatty", lambda: True)
+    rc = run(
+        [
+            "--home-base",
+            str(home_base),
+            "--no-verify",
+            "--harness",
+            "pi",
+            "--provider",
+            "llm-gateway",
+        ]
+    )
+    assert rc == 0
+    assert len(questions) == 1 and questions[0].startswith("Configure provider 'llm-gateway'")
+
+
+def test_info_messages_absent_in_non_interactive_runs(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, home_base, capsys
+) -> None:
+    """Non-interactive runs ask nothing, so info messages never appear."""
+    path = write_spec(
+        tmp_path / "providers.json",
+        _spec_with_info_messages(
+            {"question_message": QUESTION_MESSAGE, "api_key_message": KEY_MESSAGE}
+        ),
+    )
+    monkeypatch.setenv("MOAT_HARNESS_CONF_PROVIDERS", str(path))
+    monkeypatch.setenv("LLM_GATEWAY_KEY", KEY_GATEWAY)
+    rc = run(
+        [
+            "--home-base",
+            str(home_base),
+            "--no-verify",
+            "--harness",
+            "pi",
+            "--provider",
+            "llm-gateway",
+        ]
+    )
+    assert rc == 0
+    out = capsys.readouterr().out
+    assert QUESTION_MESSAGE not in out
+    assert KEY_MESSAGE not in out
 
 
 def test_ask_yes_no_parsing(monkeypatch: pytest.MonkeyPatch, capsys) -> None:

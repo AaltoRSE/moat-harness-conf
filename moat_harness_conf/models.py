@@ -65,6 +65,12 @@ class ProviderProfile:
     * ``adapter_settings`` — harness-specific settings verbatim from the
       specification (``adapter_settings.<adapter>`` blocks), keyed by adapter
       name; absent settings are defaulted by the consuming adapter.
+    * ``info_messages`` — optional interactive-prompt texts from the
+      specification's ``info_messages`` block, keyed as in the file:
+      ``question_message`` is printed before the configure-provider question
+      and ``api_key_message`` above the hidden API-key prompt (only when the
+      key must be entered interactively). Missing/empty values mean no extra
+      output; the CLI ignores whitespace-only values.
     * ``anthropic_messages`` — *runtime probe result, never set by the
       specification loader*: whether the provider also serves the Anthropic
       messages API (``POST {base_url}/messages``), probed with the provider
@@ -85,6 +91,7 @@ class ProviderProfile:
     default_model: str = ""
     auth_header: str = ""
     adapter_settings: Dict[str, AdapterSetting] = field(default_factory=dict)
+    info_messages: Dict[str, str] = field(default_factory=dict)
     display_name: str = ""
     anthropic_messages: Optional[bool] = None
     anthropic_messages_url: str = ""

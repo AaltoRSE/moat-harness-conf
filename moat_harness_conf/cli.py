@@ -280,6 +280,17 @@ def _ask_yes_no(question: str, default: bool = True) -> bool:
         print("Please answer 'y' or 'n'.")
 
 
+def _print_info_message(text: str) -> None:
+    """Print one provider ``info_messages`` text (skipped when blank).
+
+    Interactive, user-facing output on stdout — a sibling of the prompts it
+    accompanies, not debug logging. Empty and whitespace-only values print
+    nothing, so providers without messages leave the output unchanged.
+    """
+    if text and text.strip():
+        print(text)
+
+
 def collect_keys(
     profiles: Sequence[ProviderProfile],
     stdin_is_tty: bool,
@@ -297,6 +308,12 @@ def collect_keys(
     confirmation is skipped and a missing env var is a hard error for that
     provider. An empty answer at the key prompt skips the provider too.
 
+    A provider's ``info_messages`` texts (from the specification) are printed
+    around the prompts: ``question_message`` before the configure-provider
+    question, ``api_key_message`` above the hidden key prompt — the latter
+    only when the key must actually be entered (not when it comes from the
+    environment, and never in non-interactive runs, where nothing is asked).
+
     Returns ``(selections, skipped)`` where ``skipped`` holds
     ``(profile, reason)`` pairs with reason ``"declined"`` (no at the
     confirmation prompt) or ``"empty-key"`` (empty answer at the key
@@ -308,6 +325,7 @@ def collect_keys(
     skipped: List[Tuple[ProviderProfile, str]] = []
     for profile in profiles:
         if stdin_is_tty:
+            _print_info_message(profile.info_messages.get("question_message", ""))
             logger.debug("asking whether to configure provider '%s'", profile.name)
             if not confirm_fn(f"Configure provider '{profile.name}' ({profile.display_name})?"):
                 logger.debug(
@@ -326,6 +344,7 @@ def collect_keys(
                 f"{profile.api_key_env} or run interactively to be prompted"
             )
         logger.debug("prompting for provider '%s' key (hidden input)", profile.name)
+        _print_info_message(profile.info_messages.get("api_key_message", ""))
         key = prompt_fn(
             f"API key for {profile.name} ({profile.api_key_env}) [leave empty to skip]: "
         ).strip()

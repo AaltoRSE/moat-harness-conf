@@ -26,6 +26,10 @@ Specification file format (JSON)::
             "pi": {"api": "openai-completions"},
             "opencode": {"npm": "@ai-sdk/openai-compatible"},
             "codex": {"disable_response_storage": false, "profile": "gateway"}
+          },
+          "info_messages": {
+            "question_message": "Shown before the configure-provider question.",
+            "api_key_message": "Shown above the hidden API-key prompt."
           }
         }
       ]
@@ -43,6 +47,12 @@ does not declare are applied by the consuming adapters:
   responses) and ``profile`` (the name under which the provider is selectable
   in codex via ``codex -p <name>``; defaults to the provider ``name`` and must
   be unique across the specification).
+
+``info_messages`` holds optional texts shown around the interactive prompts:
+``question_message`` is printed before the "Configure provider …?" question
+and ``api_key_message`` above the hidden API-key prompt — the latter only
+when the key must actually be entered (not when it comes from the
+environment). Missing, empty, or whitespace-only values mean no extra output.
 
 A provider may omit ``models`` (and ``default_model``) to run in **discovery
 mode**: the model catalog is then fetched from ``GET {base_url}/models`` with
@@ -86,6 +96,7 @@ from .models import (
 )
 from .schemas import (
     ADAPTER_SETTING_SCHEMAS,
+    INFO_MESSAGE_KEYS,
     MODEL_KEYS,
     PROVIDER_KEYS,
     RENAMED_PROVIDER_KEYS,
@@ -224,6 +235,8 @@ def _valid_keys_at(json_path: str) -> Optional[List[str]]:
         return sorted(PROVIDER_KEYS)
     if rest == ".adapter_settings":
         return sorted(ADAPTER_SETTING_SCHEMAS)
+    if rest == ".info_messages":
+        return sorted(INFO_MESSAGE_KEYS)
     adapter = re.fullmatch(r"\.adapter_settings\.([^.]+)", rest)
     if adapter and adapter.group(1) in ADAPTER_SETTING_SCHEMAS:
         return sorted(ADAPTER_SETTING_SCHEMAS[adapter.group(1)])
@@ -301,6 +314,7 @@ def _build_profile(raw: Dict[str, Any]) -> ProviderProfile:
         models=tuple(ModelInfo(**model) for model in raw.get("models", [])),
         default_model=raw.get("default_model", ""),
         adapter_settings=adapter_settings,
+        info_messages=dict(raw.get("info_messages", {})),
         display_name=raw.get("display_name", "") or raw["name"],
     )
 

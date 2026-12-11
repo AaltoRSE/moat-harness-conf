@@ -226,6 +226,45 @@ def test_unknown_adapter_setting_rejected(tmp_path: Path) -> None:
         load_provider_specification(write_spec(tmp_path / "p.json", spec))
 
 
+def test_info_messages_load_onto_profile(tmp_path: Path) -> None:
+    """info_messages values round-trip verbatim onto the profile."""
+    spec = copy.deepcopy(TEST_SPEC)
+    messages = {
+        "question_message": "Internal gateway — for the HPC project only.",
+        "api_key_message": "The key is on the self-service portal.",
+    }
+    spec["providers"][0]["info_messages"] = messages
+    registry = load_provider_specification(write_spec(tmp_path / "p.json", spec))
+    assert registry.get("llm-gateway").info_messages == messages
+
+
+def test_info_messages_absent_means_empty(tmp_path: Path) -> None:
+    """Providers without info_messages get an empty dict (no extra output)."""
+    registry = load_provider_specification(write_spec(tmp_path / "p.json"))
+    assert registry.get("llm-gateway").info_messages == {}
+    assert registry.get("azure").info_messages == {}
+
+
+def test_unknown_info_message_key_rejected(tmp_path: Path) -> None:
+    """Unknown keys inside info_messages fail with the valid-keys hint."""
+    spec = copy.deepcopy(TEST_SPEC)
+    spec["providers"][0]["info_messages"] = {"question": "hi"}
+    with pytest.raises(
+        SpecificationError,
+        match=r"unknown key\(s\) question; valid keys: api_key_message, question_message",
+    ):
+        load_provider_specification(write_spec(tmp_path / "p.json", spec))
+
+
+def test_info_messages_values_must_be_strings(tmp_path: Path) -> None:
+    spec = copy.deepcopy(TEST_SPEC)
+    spec["providers"][0]["info_messages"] = {"question_message": 42}
+    with pytest.raises(
+        SpecificationError, match=r"info_messages\.question_message: 42 is not of type 'string'"
+    ):
+        load_provider_specification(write_spec(tmp_path / "p.json", spec))
+
+
 def test_adapter_settings_pi_input(tmp_path: Path) -> None:
     """adapter_settings.pi.input is stored verbatim and strictly validated."""
     spec = copy.deepcopy(TEST_SPEC)

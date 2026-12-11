@@ -232,6 +232,10 @@ Schema (all fields shown; optional ones noted):
         "pi": {"api": "openai-completions", "input": ["text", "image"]},
         "opencode": {"npm": "@ai-sdk/openai-compatible"},
         "codex": {"disable_response_storage": false, "profile": "gateway"}
+      },
+      "info_messages": {
+        "question_message": "Shown before the configure-provider question.",
+        "api_key_message": "Shown above the hidden API-key prompt."
       }
     }
   ]
@@ -250,7 +254,12 @@ Schema (all fields shown; optional ones noted):
   default `@ai-sdk/openai-compatible`; `codex.disable_response_storage` —
   default `false`; `codex.profile` — the name under which the provider is
   selectable in codex via `codex -p <name>`; defaults to `name`, must be
-  unique across the specification), `models` + `default_model` (explicit
+  unique across the specification), `info_messages` (optional texts shown
+  around the interactive prompts: `question_message` is printed before the
+  configure-provider question, `api_key_message` above the hidden API-key
+  prompt — only when the key must actually be entered, never when it comes
+  from the environment; missing/empty values mean no extra output),
+  `models` + `default_model` (explicit
   catalog; both required together — omitting `models` switches the provider
   to discovery mode, see above; an explicit empty `models: []` is rejected as
   a likely typo).

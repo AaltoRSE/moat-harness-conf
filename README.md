@@ -73,6 +73,10 @@ Ready-made examples are in [`examples/`](examples/) — start from
         "pi": {"api": "openai-completions", "input": ["text", "image"]},
         "opencode": {"npm": "@ai-sdk/openai-compatible"},
         "codex": {"disable_response_storage": false, "profile": "my-gateway"}
+      },
+      "info_messages": {
+        "question_message": "Shown before the configure-provider question.",
+        "api_key_message": "Shown above the hidden API-key prompt."
       }
     }
   ]
@@ -92,6 +96,12 @@ Ready-made examples are in [`examples/`](examples/) — start from
   (default `false`) + `codex.profile` — the name under which the provider is
   selectable in codex via `codex -p <name>` (it defaults to `name` and must
   be unique across the specification).
+- `info_messages` holds optional texts shown around the interactive prompts:
+  `question_message` is printed before the "Configure provider …?" question
+  and `api_key_message` above the hidden API-key prompt — the latter only
+  when the key must actually be entered (not when it comes from the
+  environment, and never in non-interactive runs). Missing, empty, or
+  whitespace-only values mean no extra output.
 - Validation is strict: unknown keys, missing fields, bad types, duplicate
   names, and a `default_model` missing from an explicit `models` list are
   usage errors that name the offending key.

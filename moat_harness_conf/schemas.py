@@ -41,8 +41,15 @@ PROVIDER_KEYS = frozenset(
         "models",
         "default_model",
         "adapter_settings",
+        "info_messages",
     }
 )
+
+#: Optional per-provider texts shown around the interactive prompts
+#: (``question_message`` before the configure-provider question,
+#: ``api_key_message`` above the hidden API-key prompt). Empty/missing →
+#: no extra output.
+INFO_MESSAGE_KEYS = frozenset({"question_message", "api_key_message"})
 MODEL_KEYS = frozenset({"id", "display_name", "context_window", "max_output_tokens"})
 
 #: Old flat per-provider keys (pre-``adapter_settings``) and their new home —
@@ -108,6 +115,11 @@ _PROVIDER_SCHEMA: Dict[str, Any] = {
                 adapter: {"type": "object", "properties": settings, "additionalProperties": False}
                 for adapter, settings in ADAPTER_SETTING_SCHEMAS.items()
             },
+            "additionalProperties": False,
+        },
+        "info_messages": {
+            "type": "object",
+            "properties": {key: {"type": "string"} for key in INFO_MESSAGE_KEYS},
             "additionalProperties": False,
         },
     },
