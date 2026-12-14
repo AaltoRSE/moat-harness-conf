@@ -7,7 +7,7 @@ full-screen wizard's summary panel). This keeps the flows harmonized: the
 same rows and columns everywhere, only the rendering differs.
 
 No Rich import here — the plain flow and this module work without it; the
-Rich renderers live in ``live_ui.py``/``tui.py`` which already require it.
+Rich renderers live in ``ui/live.py``/``ui/tui.py`` which already require it.
 """
 
 from __future__ import annotations
@@ -15,8 +15,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, List, Sequence, Tuple
 
-from .home import mask_key
-from .models import AdapterReport, PipelineOutcome, ProviderProfile
+from ..home import mask_key
+from ..models import AdapterReport, PipelineOutcome, ProviderProfile
 
 
 @dataclass

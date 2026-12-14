@@ -11,11 +11,11 @@ from typing import List, Optional
 
 import pytest
 
-import moat_harness_conf.interactions as interactions_mod
+import moat_harness_conf.ui.interactions as interactions_mod
 from moat_harness_conf.cli import collect_keys
-from moat_harness_conf.interactions import PlainInteractions, print_info_message
 from moat_harness_conf.models import ProviderProfile, ProviderSelection
 from moat_harness_conf.ui import PlainUi
+from moat_harness_conf.ui.interactions import PlainInteractions, print_info_message
 from tests.conftest import ENV_AZURE, ENV_GATEWAY, KEY_GATEWAY
 
 

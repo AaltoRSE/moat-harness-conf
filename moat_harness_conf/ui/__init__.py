@@ -8,7 +8,7 @@ directly, before any live view is active). Two implementations ship:
   message, byte-for-byte identical to the historical output. Used for
   non-TTY runs (pipes, redirection), with ``--plain``, and with ``--debug``
   (the debug trace and an in-place redraw fight over the terminal).
-* :class:`moat_harness_conf.live_ui.LiveUi` — a Rich-powered view: a status
+* :class:`moat_harness_conf.ui.live.LiveUi` — a Rich-powered view: a status
   panel that updates in place as discovery, the Anthropic probe, validation,
   and the adapters progress, plus the same summary content rendered as a
   table. Selected automatically when stdin and stdout are both TTYs.
@@ -25,7 +25,7 @@ from __future__ import annotations
 import sys
 from typing import Protocol, Sequence
 
-from .models import AdapterReport, PipelineOutcome
+from ..models import AdapterReport, PipelineOutcome
 from .reporting import (
     TableModel,
     env_rc_status_lines,
@@ -215,7 +215,7 @@ def select_ui(stdin_tty: bool, stdout_tty: bool, debug: bool, plain: bool) -> Ui
     if debug or plain or not (stdin_tty and stdout_tty):
         return PlainUi()
     try:
-        from .live_ui import LiveUi
+        from .live import LiveUi
     except ImportError:
         return PlainUi()
     return LiveUi()

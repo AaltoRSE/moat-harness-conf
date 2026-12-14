@@ -18,10 +18,10 @@ import pytest
 from rich.console import Console
 
 from moat_harness_conf.home import EnvFileReport
-from moat_harness_conf.live_ui import LiveUi
 from moat_harness_conf.models import AdapterReport, PipelineOutcome
-from moat_harness_conf.reporting import providers_table_model
 from moat_harness_conf.ui import PlainUi, select_ui
+from moat_harness_conf.ui.live import LiveUi
+from moat_harness_conf.ui.reporting import providers_table_model
 
 
 def _buffer_console() -> tuple[Console, io.StringIO]:

@@ -55,12 +55,12 @@ from textual.css.query import NoMatches
 from textual.screen import Screen
 from textual.widgets import Footer, Input, Static
 
-from .home import resolve_home_base
-from .live_ui import rich_table_from_model
-from .logging_setup import get_logger
-from .models import AdapterReport, PipelineOutcome, ProviderProfile
+from ..home import resolve_home_base
+from ..logging_setup import get_logger
+from ..models import AdapterReport, PipelineOutcome, ProviderProfile
+from . import _BANNER
+from .live import rich_table_from_model
 from .reporting import TableModel, env_rc_status_lines, harness_table_model
-from .ui import _BANNER
 
 logger = get_logger(__name__)
 
@@ -644,7 +644,7 @@ class WizardApp(App):
         aborted the run before any output), the app exits with the pipeline's
         exit code instead of showing an empty summary box.
         """
-        from .cli import EXIT_OK  # late import: cli owns the exit codes
+        from ..cli import EXIT_OK  # late import: cli owns the exit codes
 
         code = self.outcome.exit_code if self.outcome is not None else EXIT_OK
         providers = self.summary_providers_model
@@ -701,7 +701,7 @@ class WizardApp(App):
         :class:`TextualInteractions`); the flow logic (home-base resolution,
         ``collect_keys``) is the same code the plain flow uses.
         """
-        from .cli import (  # late import: cli owns the flow logic (no import cycle)
+        from ..cli import (  # late import: cli owns the flow logic (no import cycle)
             EXIT_CONFIG_WRITE,
             EXIT_OK,
             EXIT_USAGE,

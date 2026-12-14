@@ -6,9 +6,9 @@ harness-specific branches: everything is driven by the provider registry
 (``providers.py``) and the adapter registry (``adapters/__init__.py``).
 
 All user-facing output goes through a :class:`moat_harness_conf.ui.Ui`
-implementation (see ``ui.py``): the classic line-by-line flow (``PlainUi`",
+implementation (see the ``ui`` package): the classic line-by-line flow (``PlainUi`",
 the fallback for pipes/non-TTY runs and for ``--plain``/``--debug``) or the
-live-updating Rich view (``live_ui.py``, selected automatically when stdin
+live-updating Rich view (``ui/live.py``, selected automatically when stdin
 and stdout are both TTYs). This module owns *what* is communicated; the UI
 implementations own *how* it is rendered. The only direct terminal writes
 left here are the raw interactive prompts, which run before any live view
@@ -38,7 +38,6 @@ from .home import (
     write_env_file,
 )
 from .httpcheck import check_anthropic_messages, check_provider, discover_models
-from .interactions import Interactions, PlainInteractions
 from .logging_setup import get_logger, setup_logging
 from .models import AdapterReport, ModelInfo, PipelineOutcome, ProviderProfile
 from .providers import (
@@ -47,13 +46,14 @@ from .providers import (
     SpecificationError,
     load_provider_specification,
 )
-from .reporting import providers_table_model
 from .ui import (  # noqa: F401 — _BANNER re-exported; tests reference cli._BANNER
     _BANNER,
     PlainUi,
     Ui,
     select_ui,
 )
+from .ui.interactions import Interactions, PlainInteractions
+from .ui.reporting import providers_table_model
 
 EXIT_OK = 0
 EXIT_USAGE = 1
@@ -789,12 +789,12 @@ def _run_fullscreen(
     The app captures the terminal (alternate screen) for the intro, the
     questions (home base, provider confirmations, key entry), and the
     endpoint verification view; the pipeline itself runs in a Textual thread
-    worker, driving a :class:`moat_harness_conf.tui.TuiUi`. The final summary is
+    worker, driving a :class:`moat_harness_conf.ui.tui.TuiUi`. The final summary is
     rendered into the wizard's summary panel before the exit gate — in the
     UI flow all outputs go to the Textual view, nothing is reprinted to the
     restored terminal.
     """
-    from .tui import WizardApp  # late import: plain flows never pay for it
+    from .ui.tui import WizardApp  # late import: plain flows never pay for it
 
     profiles = [registry.get(name) for name in provider_names]
     app = WizardApp(

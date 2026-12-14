@@ -86,7 +86,7 @@ moat-harness-conf [--provider-specification=PATH] [--provider=NAME[,NAME…]]
 | `--dry-run` | Perform everything except writes: resolve paths, collect keys, run validation, run every adapter in dry-run mode (they load/merge but write nothing), and print the plan (home base; with `--verbose` also the masked env-file entries and the rc-file plan). Would-create/would-update statuses follow the `--verbose` rules. |
 | `--verbose` | Print the full summary table (per harness × provider statuses, files, key mode, backups, parse check), warnings, manual-action notes, and the resolution plan (masked env-file entries, rc-file plan). Default output is the brief summary (§11). |
 | `--debug` | Verbose trace of every decision: path resolution, merge steps, HTTP calls, file creation, backups, rc-file edits. Emitted through Python `logging` at DEBUG level on the `moat_harness_conf` logger (see §11 Logging); **all secrets must be masked** in debug output. Implies `--plain` (the trace and an in-place redraw fight over the terminal). |
-| `--plain` | Disable the live-updating view (`adapters/live_ui.py`); use the classic line-by-line output. Also selected automatically when stdin or stdout is not a TTY. |
+| `--plain` | Disable the live-updating view (`ui/live.py`); use the classic line-by-line output. Also selected automatically when stdin or stdout is not a TTY. |
 | `--version` | Print the version string (`moat-harness-conf <version>`) and exit 0. Resolved from the installed distribution metadata, falling back to `moat_harness_conf.__version__` when unavailable. |
 
 ### Key input rules
@@ -137,11 +137,11 @@ usage error).
   runtime (§1), so the standard global locations relative to the base are
   exactly what the harnesses will read.
 - **User-facing output:** all presentation goes through a `Ui` implementation
-  (`moat_harness_conf/ui.py`): `PlainUi` (classic line-by-line, byte-compatible
+  (the `moat_harness_conf/ui` package): `PlainUi` (classic line-by-line, byte-compatible
   with the historical output — the fallback for pipes/non-TTY runs and for
-  `--plain`/`--debug`), `LiveUi` (`moat_harness_conf/live_ui.py`, Rich-based,
+  `--plain`/`--debug`), `LiveUi` (`moat_harness_conf/ui/live.py`, Rich-based,
   an in-place status panel for the discovery/probe/validation/adapter stages
-  plus the same summary as a table), or `TuiUi` (`moat_harness_conf/tui.py`,
+  plus the same summary as a table), or `TuiUi` (`moat_harness_conf/ui/tui.py`,
   driving the full-screen wizard's endpoint verification view and summary
   content). Three interaction surfaces:
   the full-screen Textual wizard (selected automatically when stdin and stdout
@@ -156,7 +156,7 @@ usage error).
   the live panel, and the classic line-by-line flow. All flows carry the same
   content; only rendering differs. The questions themselves (home-base path,
   provider confirmation, hidden key entry) are abstracted behind
-  `moat_harness_conf.interactions.Interactions` (`PlainInteractions` = the
+  `moat_harness_conf.ui.interactions.Interactions` (`PlainInteractions` = the
   classic prompts, `TextualInteractions` = the wizard's panels). Every run
   starts with a fixed ASCII-art banner
   (`moat_harness_conf.cli._BANNER`) and a short description of what the tool does,
@@ -174,7 +174,7 @@ usage error).
   the full per-provider table appear only with `--verbose`. Failures are
   always shown. The
   table *content* is shared: every mode renders the same models from
-  ``reporting.py`` (plain: aligned text; live view and the wizard's summary
+  ``ui/reporting.py`` (plain: aligned text; live view and the wizard's summary
   panel: Rich tables — which wrap instead of eliding). Apart from the banner's
   brief mention that the tool is designed for the moat container runner (with
   the `--init-home-dir` escape hatch for direct host use), no output talks
@@ -340,11 +340,12 @@ reported as manual-action notes (§7).
 │   ├── home.py             # home-base resolution, managed env file (incl. aliases), rc source lines, mask_key
 │   ├── httpcheck.py        # /models validation + model discovery + Anthropic messages probe (stdlib urllib; no requests)
 │   ├── logging_setup.py    # logging standard: package logger, setup_logging(), get_logger()
-│   ├── ui.py               # presentation: Ui protocol, PlainUi (classic flow), select_ui
-│   ├── live_ui.py          # Rich live view (in-place status panel + table summaries)
-│   ├── interactions.py     # question flow: Interactions protocol, PlainInteractions
-│   ├── tui.py              # full-screen Textual wizard (panels, worker, TuiUi)
-│   ├── reporting.py        # final summary table (statuses/files/key mode)
+│   ├── ui/                 # presentation layer (§4)
+│   │   ├── __init__.py     # Ui protocol, PlainUi (classic flow), select_ui, _BANNER
+│   │   ├── reporting.py    # summary table content shared by every UI mode (statuses/files/key mode)
+│   │   ├── interactions.py # question flow: Interactions protocol, PlainInteractions
+│   │   ├── live.py         # Rich live view (in-place status panel + table summaries)
+│   │   └── tui.py          # full-screen Textual wizard (panels, worker, TuiUi)
 │   ├── merge.py            # generic deep_merge + JSON/TOML load-serialize helpers
 │   └── adapters/
 │       ├── __init__.py     # registry: name → adapter class; build_adapters()
@@ -612,8 +613,8 @@ The project is a proper installable package so end users can install it with
   comment-preserving merges — justified in `adapters/_yaml.py` and both
   adapters' docstrings; JSON-Schema validation of the provider specification
   via `jsonschema` — justified in `providers.py`; the terminal UI via `rich`
-  and the full-screen wizard via `textual` — justified in
-  `ui.py`/`live_ui.py`/`tui.py`, imported lazily so the plain flow and the
+  and the full-screen wizard via `textual` — justified in the `ui` package
+  (`__init__.py`/`live.py`/`tui.py`), imported lazily so the plain flow and the
   dependency guard work without them; PyInstaller ships hooks for
   `jsonschema`, `jsonschema_specifications`, and `rich`, so frozen builds
   collect them automatically — verify a frozen build still enters the wizard

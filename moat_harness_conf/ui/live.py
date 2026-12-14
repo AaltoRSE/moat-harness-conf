@@ -30,9 +30,9 @@ from rich.spinner import Spinner
 from rich.table import Table
 from rich.text import Text
 
-from .models import AdapterReport, PipelineOutcome
+from ..models import AdapterReport, PipelineOutcome
+from . import _BANNER
 from .reporting import TableModel, env_rc_status_lines, harness_table_model
-from .ui import _BANNER
 
 
 def rich_table_from_model(model: TableModel, title: Optional[str] = None) -> Table:
@@ -226,7 +226,7 @@ class LiveUi:
         """Stop the panel and print the summary block as Rich tables.
 
         Same content as the plain renderers (they share the
-        ``reporting.py`` table models): the ``Providers:`` line and the
+        ``ui.reporting`` table models): the ``Providers:`` line and the
         harness table by default; the full per-provider table plus warnings,
         manual-action notes, and the env/rc lines with ``verbose``.
         """

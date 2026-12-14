@@ -9,7 +9,7 @@ works unchanged in every mode:
   ``getpass.getpass``), byte-identical to the historical output. Used by the
   plain flow, by the non-full-screen live flow, and as the fallback whenever
   there is no terminal (it is never *called* then: callers gate on TTYs).
-* :class:`moat_harness_conf.tui.TextualInteractions` — the same questions as
+* :class:`moat_harness_conf.ui.tui.TextualInteractions` — the same questions as
   full-screen panels (entered in the middle of the terminal).
 
 Provider ``info_messages`` texts from the specification are rendered by the
@@ -23,8 +23,8 @@ from __future__ import annotations
 import getpass
 from typing import Optional, Protocol
 
-from .models import ProviderProfile
-from .ui import Ui
+from ..models import ProviderProfile
+from . import Ui
 
 
 def print_info_message(text: str, ui: Ui) -> None:

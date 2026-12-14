@@ -19,15 +19,15 @@ from textual.widgets import Input
 from moat_harness_conf.cli import EXIT_OK, EXIT_USAGE, EXIT_VALIDATION
 from moat_harness_conf.home import EnvFileReport
 from moat_harness_conf.models import AdapterReport, PipelineOutcome, ProviderProfile
-from moat_harness_conf.reporting import harness_table_model, render_text_table
-from moat_harness_conf.tui import (
+from moat_harness_conf.ui import PlainUi
+from moat_harness_conf.ui.reporting import harness_table_model, render_text_table
+from moat_harness_conf.ui.tui import (
     HEADER_MIN_HEIGHT,
     HEADER_MIN_WIDTH,
     SummaryScreen,
     VerificationScreen,
     WizardApp,
 )
-from moat_harness_conf.ui import PlainUi
 from tests.conftest import ENV_GATEWAY, KEY_GATEWAY
 from tests.test_interactions import _profile
 
@@ -279,7 +279,7 @@ async def test_intro_fits_without_scrolling_when_tall_enough(monkeypatch) -> Non
     body) and only then does the intro scroll; the verification screen keeps
     the normal HEADER_MIN_HEIGHT threshold.
     """
-    from moat_harness_conf.tui import INTRO_MIN_HEIGHT
+    from moat_harness_conf.ui.tui import INTRO_MIN_HEIGHT
 
     recorder = _Recorder()
     app = _app([_profile()], recorder, home_base="/tmp/hb", monkeypatch=monkeypatch)

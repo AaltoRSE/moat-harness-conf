@@ -12,7 +12,7 @@ import pytest
 import tomlkit
 
 import moat_harness_conf.cli as cli
-import moat_harness_conf.interactions as interactions_mod
+import moat_harness_conf.ui.interactions as interactions_mod
 from moat_harness_conf.cli import run
 from moat_harness_conf.ui import PlainUi
 from tests.conftest import KEY_AZURE, KEY_GATEWAY, TEST_SPEC, write_spec
