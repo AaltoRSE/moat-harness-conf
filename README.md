@@ -71,7 +71,7 @@ Ready-made examples are in [`examples/`](examples/) — start from
       ],
       "adapter_settings": {
         "pi": {"api": "openai-completions", "input": ["text", "image"]},
-        "opencode": {"npm": "@ai-sdk/openai-compatible"},
+        "opencode": {"npm": "@ai-sdk/openai-compatible", "input": ["text", "image"]},
         "codex": {"disable_response_storage": false, "profile": "my-gateway"}
       },
       "info_messages": {
@@ -92,7 +92,10 @@ Ready-made examples are in [`examples/`](examples/) — start from
   input modalities, `text` and/or `image`, written to models that declare
   no `input` of their own — default `["text", "image"]`),
   `opencode.npm` (the opencode npm package,
-  default `@ai-sdk/openai-compatible`), and `codex.disable_response_storage`
+  default `@ai-sdk/openai-compatible`), `opencode.input` (the opencode
+  default model input modalities, `text` and/or `image`, written to models
+  that declare no `modalities.input` of their own — default
+  `["text", "image"]`), and `codex.disable_response_storage`
   (default `false`) + `codex.profile` — the name under which the provider is
   selectable in codex via `codex -p <name>` (it defaults to `name` and must
   be unique across the specification).

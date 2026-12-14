@@ -66,6 +66,11 @@ RENAMED_PROVIDER_KEYS = {
 #: ``adapter_settings.pi.input`` may list any non-empty subset, in any order.
 PI_INPUT_MODALITIES = ["text", "image"]
 
+#: Model input modalities accepted in the spec's ``adapter_settings.opencode.input``
+#: — the subset of opencode's ``modalities.input`` values (it also accepts
+#: audio/video/pdf) that matters for coding gateways, mirroring pi's vocabulary.
+OPENCODE_INPUT_MODALITIES = ["text", "image"]
+
 #: Harness-specific settings accepted in ``adapter_settings``, keyed by adapter
 #: name. ``pi`` settings apply to the whole pi family (oh-my-pi shares the
 #: schema); setting names use the harness's own terminology.
@@ -79,7 +84,15 @@ ADAPTER_SETTING_SCHEMAS: Dict[str, Dict[str, Any]] = {
             "uniqueItems": True,
         },
     },
-    "opencode": {"npm": {"type": "string", "pattern": _NONEMPTY_PATTERN}},
+    "opencode": {
+        "npm": {"type": "string", "pattern": _NONEMPTY_PATTERN},
+        "input": {
+            "type": "array",
+            "items": {"enum": OPENCODE_INPUT_MODALITIES},
+            "minItems": 1,
+            "uniqueItems": True,
+        },
+    },
     "codex": {
         "disable_response_storage": {"type": "boolean"},
         "profile": {"type": "string", "pattern": _NAME_SCHEMA_PATTERN},

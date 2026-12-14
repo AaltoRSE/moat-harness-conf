@@ -291,6 +291,33 @@ def test_adapter_settings_pi_input(tmp_path: Path) -> None:
         load_provider_specification(write_spec(tmp_path / "p5.json", spec))
 
 
+def test_adapter_settings_opencode_input(tmp_path: Path) -> None:
+    """adapter_settings.opencode.input is stored verbatim and strictly validated."""
+    spec = copy.deepcopy(TEST_SPEC)
+    spec["providers"][0]["adapter_settings"]["opencode"]["input"] = ["image", "text"]
+    registry = load_provider_specification(write_spec(tmp_path / "p.json", spec))
+    assert registry.get("llm-gateway").adapter_settings["opencode"].values["input"] == [
+        "image",
+        "text",
+    ]
+
+    spec["providers"][0]["adapter_settings"]["opencode"]["input"] = ["video"]
+    with pytest.raises(SpecificationError, match=r"adapter_settings\.opencode\.input"):
+        load_provider_specification(write_spec(tmp_path / "p2.json", spec))
+    spec["providers"][0]["adapter_settings"]["opencode"]["input"] = "text"
+    with pytest.raises(
+        SpecificationError,
+        match=r"adapter_settings\.opencode\.input: 'text' is not of type 'array'",
+    ):
+        load_provider_specification(write_spec(tmp_path / "p3.json", spec))
+    spec["providers"][0]["adapter_settings"]["opencode"]["input"] = []
+    with pytest.raises(SpecificationError, match=r"adapter_settings\.opencode\.input"):
+        load_provider_specification(write_spec(tmp_path / "p4.json", spec))
+    spec["providers"][0]["adapter_settings"]["opencode"]["input"] = ["text", "text"]
+    with pytest.raises(SpecificationError, match=r"adapter_settings\.opencode\.input"):
+        load_provider_specification(write_spec(tmp_path / "p5.json", spec))
+
+
 def test_renamed_flat_keys_get_migration_hint(tmp_path: Path) -> None:
     """Old flat per-provider keys are rejected, with a pointer at their new
     home inside the 'adapter_settings' block."""

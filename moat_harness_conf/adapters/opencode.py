@@ -21,6 +21,31 @@ config file, plus https://opencode.ai/config.json schema):
   credential header and no bogus ``Bearer`` header.
 * Top-level ``"model"`` (``<provider>/<model>``) selects the default model and
   is treated as moat-managed (set from the first selected provider).
+* Model input modalities are declared per model with a ``modalities`` block
+  (``{"input": [...], "output": [...]}``; values ``text``/``audio``/``image``/
+  ``video``/``pdf``). Verified against the opencode source (v2.5.1) and the
+  installed distribution (v2.4.5, ``opencode debug config``):
+
+  - the legacy provider config schema accepts ``modalities``
+    (``packages/core/src/v1/config/provider.ts``) and its v1→v2 migration
+    turns ``modalities.input``/``modalities.output`` into the model's
+    ``capabilities.input``/``capabilities.output``
+    (``packages/core/src/v1/config/migrate.ts``, ``migrateModel``);
+  - the request builder gates media on ``capabilities.input``
+    (``packages/core/src/session/model-request.ts``) — without ``image``
+    there, attachments are replaced with "this model does not support
+    image input";
+  - the older ``attachment: true`` spelling is dropped as an unsupported
+    legacy setting (``packages/core/src/config/normalize.ts``,
+    ``unsupportedModel`` — verified in the installed v2.4.5 binary), so
+    ``modalities`` is the only spelling that reaches the harness.
+
+  moat-harness-conf writes ``modalities.input`` explicitly: per provider
+  from ``adapter_settings.opencode.input`` in the specification, falling
+  back to ``["text", "image"]`` (models are assumed multimodal unless the
+  specification says otherwise — same rationale as the pi adapter); a
+  pre-existing per-model ``modalities.input`` always wins. ``output`` is
+  left for opencode to default (text).
 
 Container-runtime key delivery: opencode interpolates ``{env:VAR}`` at
 startup from its process environment — provided by the guarded rc block in
@@ -29,7 +54,7 @@ the home base and/or host env passthrough.
 
 from __future__ import annotations
 
-from typing import Any, Dict
+from typing import Any, Dict, List
 
 from ..models import AUTH_BEARER, AUTH_HEADER
 from . import _base
@@ -38,6 +63,13 @@ from ._base import AdapterReport, ProviderSelection
 #: Default for the ``npm`` provider field when the specification declares no
 #: ``adapter_settings.opencode.npm`` (defaults are applied here, adapter-side).
 DEFAULT_NPM = "@ai-sdk/openai-compatible"
+
+#: Default for each model's ``modalities.input`` (the modalities opencode may
+#: send the model) when neither a pre-existing model entry nor the
+#: specification (``adapter_settings.opencode.input``) declares one. Defaults
+#: to both text and image — institutional gateways typically front multimodal
+#: models; a text-only catalog can opt out per provider via the specification.
+DEFAULT_INPUT = ["text", "image"]
 
 
 class OpencodeAdapter(_base.Adapter):
@@ -115,11 +147,27 @@ class OpencodeAdapter(_base.Adapter):
         models = entry.get("models")
         if not isinstance(models, dict):
             models = {}
+        # Default input modalities for this provider's models: the spec's
+        # adapter_settings.opencode.input when declared, else DEFAULT_INPUT.
+        # Copied so the spec's list (or the module default) is never aliased
+        # into several model entries.
+        default_input: List[str] = (
+            list(setting.values["input"])
+            if setting and "input" in setting.values
+            else list(DEFAULT_INPUT)
+        )
         for model in profile.models:
             existing = models.get(model.id)
             if not isinstance(existing, dict):
                 existing = {}
             existing.setdefault("name", model.display_name)
+            # Pre-existing per-model modalities.input declarations always win;
+            # the provider default (spec or DEFAULT_INPUT) fills the rest.
+            modalities = existing.get("modalities")
+            if not isinstance(modalities, dict):
+                modalities = {}
+            modalities.setdefault("input", default_input)
+            existing["modalities"] = modalities
             # Discovered catalogs may lack limit metadata (0 = unknown): omit
             # the limit block rather than writing zeroes — opencode then
             # applies its own defaults, and an existing limit stays untouched.
