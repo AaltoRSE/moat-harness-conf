@@ -16,7 +16,11 @@ This module is a leaf: it depends only on the standard library.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Tuple
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
+
+if TYPE_CHECKING:  # circular-import-free typing for the outcome fields
+    from .home import EnvFileReport, RcReport
 
 # Auth styles
 AUTH_BEARER = "bearer"  # key sent as ``Authorization: Bearer <key>``
@@ -171,3 +175,21 @@ class AdapterReport:
     @property
     def ok(self) -> bool:
         return self.error is None
+
+
+@dataclass
+class PipelineOutcome:
+    """Everything one pipeline run produced that the summary needs.
+
+    Returned by ``cli._configure`` so the summary can be rendered after the
+    fact — immediately (plain/live flows) or inside the full-screen wizard's
+    summary view (the content is stored on the app by ``TuiUi`` while the
+    pipeline runs and rendered before the exit gate).
+    """
+
+    exit_code: int
+    home_base: Optional[Path] = None
+    reports: List[AdapterReport] = field(default_factory=list)
+    configured_names: List[str] = field(default_factory=list)
+    env_report: Optional[EnvFileReport] = None
+    rc_reports: List[RcReport] = field(default_factory=list)

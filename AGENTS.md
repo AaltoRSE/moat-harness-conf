@@ -85,7 +85,8 @@ moat-harness-conf [--provider-specification=PATH] [--provider=NAME[,NAME…]]
 | `--no-verify` | Skip the `/models` endpoint validation and the Anthropic messages probe (§8). Does not skip model discovery (§5): a discovery-mode provider still needs the endpoint for its catalog, falling back to a spec'd `default_model` alone if discovery fails. |
 | `--dry-run` | Perform everything except writes: resolve paths, collect keys, run validation, run every adapter in dry-run mode (they load/merge but write nothing), and print the plan (home base; with `--verbose` also the masked env-file entries and the rc-file plan). Would-create/would-update statuses follow the `--verbose` rules. |
 | `--verbose` | Print the full summary table (per harness × provider statuses, files, key mode, backups, parse check), warnings, manual-action notes, and the resolution plan (masked env-file entries, rc-file plan). Default output is the brief summary (§11). |
-| `--debug` | Verbose trace of every decision: path resolution, merge steps, HTTP calls, file creation, backups, rc-file edits. Emitted through Python `logging` at DEBUG level on the `moat_harness_conf` logger (see §11 Logging); **all secrets must be masked** in debug output. |
+| `--debug` | Verbose trace of every decision: path resolution, merge steps, HTTP calls, file creation, backups, rc-file edits. Emitted through Python `logging` at DEBUG level on the `moat_harness_conf` logger (see §11 Logging); **all secrets must be masked** in debug output. Implies `--plain` (the trace and an in-place redraw fight over the terminal). |
+| `--plain` | Disable the live-updating view (`adapters/live_ui.py`); use the classic line-by-line output. Also selected automatically when stdin or stdout is not a TTY. |
 | `--version` | Print the version string (`moat-harness-conf <version>`) and exit 0. Resolved from the installed distribution metadata, falling back to `moat_harness_conf.__version__` when unavailable. |
 
 ### Key input rules
@@ -135,19 +136,46 @@ usage error).
   environment is later pointed at this directory and it becomes `$HOME` at
   runtime (§1), so the standard global locations relative to the base are
   exactly what the harnesses will read.
-- **User-facing output:** every run starts with a fixed ASCII-art banner
+- **User-facing output:** all presentation goes through a `Ui` implementation
+  (`moat_harness_conf/ui.py`): `PlainUi` (classic line-by-line, byte-compatible
+  with the historical output — the fallback for pipes/non-TTY runs and for
+  `--plain`/`--debug`), `LiveUi` (`moat_harness_conf/live_ui.py`, Rich-based,
+  an in-place status panel for the discovery/probe/validation/adapter stages
+  plus the same summary as a table), or `TuiUi` (`moat_harness_conf/tui.py`,
+  driving the full-screen wizard's endpoint verification view and summary
+  content). Three interaction surfaces:
+  the full-screen Textual wizard (selected automatically when stdin and stdout
+  are both TTYs and neither `--plain` nor `--debug` is given — it captures the
+  whole terminal via the alternate screen, shows one centered panel per
+  question behind a size-gated shared header, runs the pipeline in a thread
+  worker, shows an endpoint verification view while it runs (one row per
+  selected provider: verified / failed / skipped with `--no-verify`, plus a
+  compact messages area for notes/warnings/errors), stops at a completion
+  gate, and then shows the bordered summary view (provider/harness tables,
+  extras) whose Enter exits the app),
+  the live panel, and the classic line-by-line flow. All flows carry the same
+  content; only rendering differs. The questions themselves (home-base path,
+  provider confirmation, hidden key entry) are abstracted behind
+  `moat_harness_conf.interactions.Interactions` (`PlainInteractions` = the
+  classic prompts, `TextualInteractions` = the wizard's panels). Every run
+  starts with a fixed ASCII-art banner
   (`moat_harness_conf.cli._BANNER`) and a short description of what the tool does,
   including the per-provider configuration confirmation and the empty-key-skip
   rule — purely presentational. The resolved home
   base is then announced (`Home base: …`) **before** the API-key prompts, so
   the user knows where the configuration will be written before entering any
   secrets; it is printed exactly once per run. After that, the
-  *default* output is a brief description of what
-  was configured — providers (default marked), one line per harness
-  with the providers actually configured for it and the aggregate status, plus
-  the env/rc file status lines. Warnings, manual-action notes, and the full
-  per-provider table appear only with `--verbose` (a suppressed-count hint is
-  printed in their place). Failures are always shown. Apart from the banner's
+  *default* output is a description of what
+  was configured — a ``provider | status`` table (``configured``/``skipped``,
+  every selected provider in specification order, shown right after the key
+  prompts), then the brief summary: the ``Providers:`` line (default marked)
+  and the harness table (``harness | status | providers``, one row per
+  harness). Warnings, manual-action notes, the env/rc file status lines, and
+  the full per-provider table appear only with `--verbose`. Failures are
+  always shown. The
+  table *content* is shared: every mode renders the same models from
+  ``reporting.py`` (plain: aligned text; live view and the wizard's summary
+  panel: Rich tables — which wrap instead of eliding). Apart from the banner's
   brief mention that the tool is designed for the moat container runner (with
   the `--init-home-dir` escape hatch for direct host use), no output talks
   about containerization (the mechanics of §1/§9 are documented in README and
@@ -312,6 +340,10 @@ reported as manual-action notes (§7).
 │   ├── home.py             # home-base resolution, managed env file (incl. aliases), rc source lines, mask_key
 │   ├── httpcheck.py        # /models validation + model discovery + Anthropic messages probe (stdlib urllib; no requests)
 │   ├── logging_setup.py    # logging standard: package logger, setup_logging(), get_logger()
+│   ├── ui.py               # presentation: Ui protocol, PlainUi (classic flow), select_ui
+│   ├── live_ui.py          # Rich live view (in-place status panel + table summaries)
+│   ├── interactions.py     # question flow: Interactions protocol, PlainInteractions
+│   ├── tui.py              # full-screen Textual wizard (panels, worker, TuiUi)
 │   ├── reporting.py        # final summary table (statuses/files/key mode)
 │   ├── merge.py            # generic deep_merge + JSON/TOML load-serialize helpers
 │   └── adapters/
@@ -335,6 +367,9 @@ reported as manual-action notes (§7).
     ├── test_home.py        # home-base resolution, env/rc file handling
     ├── test_httpcheck.py   # endpoint validation
     ├── test_logging_setup.py  # logging standard: setup, traces, secret masking
+    ├── test_ui.py           # UI selection, PlainUi output, LiveUi content parity
+    ├── test_interactions.py # PlainInteractions prompts + collect_keys flow
+    ├── test_tui.py          # full-screen wizard (headless Textual pilot tests)
     ├── test_cli.py         # end-to-end CLI runs, exit codes, dry-run, secret masking
     └── adapters/           # test_<name>.py — one per adapter
 ```
@@ -527,8 +562,9 @@ The project is a proper installable package so end users can install it with
 
 - `pyproject.toml` carries full project metadata: `name`, `version`,
   `requires-python = ">=3.9"`, `dependencies = ["tomlkit>=0.11",
-  "ruamel.yaml>=0.17", "jsonschema>=4.18"]` (loose pins), and
-  `[project.scripts]` per §3. Build backend: hatchling (auto-discovers the
+  "ruamel.yaml>=0.17", "jsonschema>=4.18", "rich>=13", "textual>=8"]` (loose
+  pins; textual requires-python is `>=3.9,<4.0`, matching the project floor),
+  and `[project.scripts]` per §3. Build backend: hatchling (auto-discovers the
   `moat_harness_conf` package; no manifests to maintain).
 - User installation: `pipx install <path-or-git-url>` — pipx creates an isolated
   venv, resolves the dependencies automatically, and puts `moat-harness-conf` on
@@ -571,12 +607,17 @@ The project is a proper installable package so end users can install it with
   is missing, print a clear warning with the exact remedy (e.g. `pipx reinstall
   moat-harness-conf` / `pip install tomlkit ruamel.yaml jsonschema`) and **exit
   with code 2**.
-- No other third-party runtime deps (HTTP via stdlib `urllib`; YAML via
-  `ruamel.yaml` because aider and goose need comment-preserving merges —
-  justified in `adapters/_yaml.py` and both adapters' docstrings; JSON-Schema
-  validation of the provider specification via `jsonschema` — justified in
-  `providers.py`; PyInstaller ships hooks for `jsonschema` and
-  `jsonschema_specifications`, so frozen builds collect them automatically).
+- No other third-party runtime deps beyond the five above (HTTP via stdlib
+  `urllib`; YAML via `ruamel.yaml` because aider and goose need
+  comment-preserving merges — justified in `adapters/_yaml.py` and both
+  adapters' docstrings; JSON-Schema validation of the provider specification
+  via `jsonschema` — justified in `providers.py`; the terminal UI via `rich`
+  and the full-screen wizard via `textual` — justified in
+  `ui.py`/`live_ui.py`/`tui.py`, imported lazily so the plain flow and the
+  dependency guard work without them; PyInstaller ships hooks for
+  `jsonschema`, `jsonschema_specifications`, and `rich`, so frozen builds
+  collect them automatically — verify a frozen build still enters the wizard
+  after changing the TUI).
 
 ## 11. Coding standards & process rules
 
@@ -629,13 +670,12 @@ The project is a proper installable package so end users can install it with
   providers (default marked), one line per harness naming the
   providers actually configured for it and the aggregate status
   (created/updated/no-change/failed, `WOULD `-prefixed in dry-run; failures
-  inline with the error), then the env-file line (status, path, and the names
-  of the env vars it sets — values are never printed) and the rc-file lines
-  (`.bashrc`/`.zshrc` created or modified in the home base), and a
-  suppressed-count hint. `--verbose` prints the full table instead — one row
+  inline with the error). `--verbose` prints the full table instead — one row
   per harness × provider with files, key mode, backup paths, parse-check
-  result — plus the Warnings and Manual actions sections. No containerization
-  details are printed.
+  result — plus the Warnings and Manual actions sections and the env-file
+  line (status, path, and the names of the env vars it sets — values are
+  never printed) with the rc-file lines (`.bashrc`/`.zshrc` created or
+  modified in the home base). No containerization details are printed.
 
 ## 12. Adding a harness or provider
 

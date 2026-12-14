@@ -70,12 +70,13 @@ def resolve_env_aliases(
 def resolve_home_base(
     home_base_flag: Optional[str],
     init_home_dir: bool,
-    prompt: Optional[Callable[[], str]] = None,
+    prompt: Optional[Callable[[], Optional[str]]] = None,
 ) -> Path:
     """Resolve the home base directory.
 
     Precedence: ``--home-base`` → ``--init-home-dir`` (real ``$HOME``) →
     ``$MOAT_HARNESS_CONF_HOME_BASE`` → interactive prompt for the path.
+    ``prompt`` may return ``None`` or ``""`` (empty answer = unresolved).
 
     Raises ``RuntimeError`` if nothing can be resolved (non-interactive stdin
     and ``$MOAT_HARNESS_CONF_HOME_BASE`` unset).
@@ -95,7 +96,7 @@ def resolve_home_base(
         return base
     if prompt is not None:
         raw = prompt()
-        if raw.strip():
+        if raw and raw.strip():
             base = Path(raw.strip()).expanduser()
             logger.debug("home base: %s (from interactive prompt)", base)
             return base

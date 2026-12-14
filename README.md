@@ -164,7 +164,8 @@ provider is written and the rest are reported as manual-action notes.
 ```
 moat-harness-conf [--provider-specification=PATH] [--provider=NAME[,NAME…]]
              [--harness=NAME[,NAME…]] [--init-home-dir] [--home-base=PATH]
-             [--no-verify] [--dry-run] [--verbose] [--debug] [--version] [--help]
+             [--no-verify] [--dry-run] [--verbose] [--debug] [--plain]
+             [--version] [--help]
 ```
 
 | Flag | Meaning |
@@ -177,14 +178,47 @@ moat-harness-conf [--provider-specification=PATH] [--provider=NAME[,NAME…]]
 | `--no-verify` | Skip the endpoint reachability check and the Anthropic messages probe |
 | `--dry-run` | Perform everything except writes; print the plan |
 | `--verbose` | Print the full summary table, warnings, and manual-action notes |
-| `--debug` | Verbose decision trace on stderr (all secrets masked) |
+| `--debug` | Verbose decision trace on stderr (all secrets masked); implies `--plain` |
+| `--plain` | Disable the full-screen wizard and live view; use the classic line-by-line output |
 | `--version` | Print the version string and exit |
 
-By default the run prints a brief summary: one line per harness with the
-providers configured for it and the overall status, plus the env-file and
-rc-file lines. `--verbose` replaces it with the full per-provider table.
-A failed endpoint check skips that provider's configs and exits with code 3
-(see below) unless `--no-verify` is given.
+By default the run shows a `provider | status` table right after the key
+prompts (`configured`/`skipped` for every selected provider), then a brief
+summary: the `Providers:` line (default marked) and the harness table
+(`harness | status | providers`). `--verbose` replaces it with the full
+per-provider table plus warnings, manual-action notes, and the
+env-file/rc-file status lines. A failed endpoint check skips that provider's configs and exits
+with code 3 (see below) unless `--no-verify` is given.
+
+### Output modes
+
+The tool has three ways of presenting the same information (same messages,
+same masking rules, same exit codes):
+
+* **Full-screen wizard** — selected automatically when the command runs in
+  a real terminal. It captures the whole terminal window (the previous
+  content is restored on exit) and walks through one centered panel per
+  step: the intro, the home-base question, one confirm/key panel per
+  provider, and an endpoint verification view while the endpoints are probed
+  and the harnesses are configured — one row per provider shows whether its
+  endpoint was verified, failed, or skipped (`--no-verify`); the view stops
+  at a completion gate; continuing
+  shows the bordered summary view (provider and harness tables) whose Enter
+  exits the app. A shared header banner is shown only when the terminal exceeds a
+  minimum size. Quit with `ctrl+q`.
+* **Live view** — a status panel that updates in place as model discovery,
+  the Anthropic probe, endpoint validation, and the harness adapters
+  progress; each stage goes from a spinner to its outcome, and the final
+  summary is rendered as a table. This is the *backup* for terminals where
+  the wizard is not desired.
+* **Plain view** — the classic line-by-line flow: one message per line,
+  summary as text. This is the second backup: it is used automatically
+  whenever stdout or stdin is not a terminal (pipes, redirection,
+  automation) and can be forced with `--plain` (it is also implied by
+  `--debug`, whose trace would fight any in-place redraw).
+
+All three flows can be used interchangeably; a piped run records exactly
+the messages a terminal user sees.
 
 ### Anthropic messages API (claude)
 

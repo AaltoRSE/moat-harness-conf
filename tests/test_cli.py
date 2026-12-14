@@ -12,7 +12,9 @@ import pytest
 import tomlkit
 
 import moat_harness_conf.cli as cli
+import moat_harness_conf.interactions as interactions_mod
 from moat_harness_conf.cli import run
+from moat_harness_conf.ui import PlainUi
 from tests.conftest import KEY_AZURE, KEY_GATEWAY, TEST_SPEC, write_spec
 
 
@@ -79,7 +81,7 @@ def test_prompt_fallback(monkeypatch: pytest.MonkeyPatch, home_base) -> None:
     monkeypatch.delenv("LLM_GATEWAY_KEY", raising=False)
     monkeypatch.setenv("AZURE_APIM_KEY", KEY_AZURE)
     monkeypatch.setattr("builtins.input", lambda prompt="": "y")
-    monkeypatch.setattr(cli.getpass, "getpass", lambda prompt="": KEY_GATEWAY + "\n")
+    monkeypatch.setattr(interactions_mod.getpass, "getpass", lambda prompt="": KEY_GATEWAY + "\n")
     monkeypatch.setattr(cli.sys.stdin, "isatty", lambda: True)
     rc = run(["--home-base", str(home_base), "--no-verify", "--provider", "llm-gateway"])
     assert rc == 0
@@ -98,7 +100,7 @@ def test_prompt_mentions_empty_skip(monkeypatch: pytest.MonkeyPatch, home_base) 
         return KEY_GATEWAY
 
     monkeypatch.setattr("builtins.input", lambda prompt="": "y")
-    monkeypatch.setattr(cli.getpass, "getpass", fake_prompt)
+    monkeypatch.setattr(interactions_mod.getpass, "getpass", fake_prompt)
     monkeypatch.setattr(cli.sys.stdin, "isatty", lambda: True)
     rc = run(["--home-base", str(home_base), "--no-verify", "--provider", "llm-gateway"])
     assert rc == 0
@@ -123,13 +125,14 @@ def test_empty_prompt_skips_all_providers(
     monkeypatch.delenv("LLM_GATEWAY_KEY", raising=False)
     monkeypatch.delenv("AZURE_APIM_KEY", raising=False)
     monkeypatch.setattr("builtins.input", lambda prompt="": "y")
-    monkeypatch.setattr(cli.getpass, "getpass", lambda prompt="": "\n")
+    monkeypatch.setattr(interactions_mod.getpass, "getpass", lambda prompt="": "\n")
     monkeypatch.setattr(cli.sys.stdin, "isatty", lambda: True)
     rc = run(["--home-base", str(home_base), "--no-verify", "--harness", "pi"])
     assert rc == 0
     out = capsys.readouterr().out
-    assert "no API key entered" in out
-    assert "re-run" in out
+    # the provider | status table replaces the old note lines
+    assert "provider" in out and "status" in out
+    assert "skipped" in out
     assert not (home_base / ".pi").exists()
     assert not (home_base / ".config/moat-harness-conf/env.sh").exists()
 
@@ -142,13 +145,14 @@ def test_empty_prompt_skips_only_that_provider(
     monkeypatch.setenv("LLM_GATEWAY_KEY", KEY_GATEWAY)
     monkeypatch.delenv("AZURE_APIM_KEY", raising=False)
     monkeypatch.setattr("builtins.input", lambda prompt="": "y")
-    monkeypatch.setattr(cli.getpass, "getpass", lambda prompt="": "\n")
+    monkeypatch.setattr(interactions_mod.getpass, "getpass", lambda prompt="": "\n")
     monkeypatch.setattr(cli.sys.stdin, "isatty", lambda: True)
     rc = run(["--home-base", str(home_base), "--no-verify", "--harness", "pi,claude"])
     assert rc == 0
     out = capsys.readouterr().out
-    assert "no API key entered for provider 'azure'" in out
-    assert "re-run" in out
+    # the provider | status table shows one configured, one skipped
+    assert "llm-gateway" in out and "azure" in out
+    assert "configured" in out and "skipped" in out
     assert "Providers: llm-gateway (default)" in out  # only configured providers
     doc = (home_base / ".pi/agent/models.json").read_text("utf-8")
     assert "llm-gateway" in doc
@@ -166,12 +170,13 @@ def test_skipped_default_provider_promotes_next(
     monkeypatch.delenv("LLM_GATEWAY_KEY", raising=False)
     monkeypatch.setenv("AZURE_APIM_KEY", KEY_AZURE)
     monkeypatch.setattr("builtins.input", lambda prompt="": "y")
-    monkeypatch.setattr(cli.getpass, "getpass", lambda prompt="": "\n")
+    monkeypatch.setattr(interactions_mod.getpass, "getpass", lambda prompt="": "\n")
     monkeypatch.setattr(cli.sys.stdin, "isatty", lambda: True)
     rc = run(["--home-base", str(home_base), "--no-verify", "--harness", "pi,goose"])
     assert rc == 0
     out = capsys.readouterr().out
-    assert "no API key entered for provider 'llm-gateway'" in out
+    assert "llm-gateway" in out and "azure" in out
+    assert "configured" in out and "skipped" in out  # provider | status table
     assert "Providers: azure (default)" in out
     doc = (home_base / ".pi/agent/models.json").read_text("utf-8")
     assert "azure" in doc
@@ -195,7 +200,7 @@ def test_home_base_announced_before_key_prompt(
         return KEY_GATEWAY
 
     monkeypatch.setattr("builtins.input", lambda prompt="": "y")
-    monkeypatch.setattr(cli.getpass, "getpass", fake_prompt)
+    monkeypatch.setattr(interactions_mod.getpass, "getpass", fake_prompt)
     monkeypatch.setattr(cli.sys.stdin, "isatty", lambda: True)
     rc = run(["--home-base", str(home_base), "--no-verify", "--provider", "llm-gateway"])
     assert rc == 0
@@ -213,7 +218,7 @@ def test_confirmation_declined_skips_provider(
     rc = run(["--home-base", str(home_base), "--no-verify", "--harness", "pi"])
     assert rc == 0
     out = capsys.readouterr().out
-    assert "skipped at the confirmation prompt" in out
+    assert "skipped" in out  # provider | status table
     assert not (home_base / ".pi").exists()
     assert not (home_base / ".config/moat-harness-conf/env.sh").exists()
 
@@ -248,7 +253,7 @@ def test_confirmed_env_key_skips_key_prompt(monkeypatch: pytest.MonkeyPatch, hom
     def fail_prompt(prompt: str = "") -> str:
         raise AssertionError("key prompt must not be shown when the env key is set")
 
-    monkeypatch.setattr(cli.getpass, "getpass", fail_prompt)
+    monkeypatch.setattr(interactions_mod.getpass, "getpass", fail_prompt)
     monkeypatch.setattr("builtins.input", lambda prompt="": "y")
     monkeypatch.setattr(cli.sys.stdin, "isatty", lambda: True)
     rc = run(
@@ -307,7 +312,7 @@ def test_info_messages_shown_at_prompts(
         return KEY_GATEWAY
 
     monkeypatch.setattr("builtins.input", fake_input)
-    monkeypatch.setattr(cli.getpass, "getpass", fake_prompt)
+    monkeypatch.setattr(interactions_mod.getpass, "getpass", fake_prompt)
     monkeypatch.setattr(cli.sys.stdin, "isatty", lambda: True)
     rc = run(
         [
@@ -364,9 +369,10 @@ def test_api_key_message_not_shown_when_env_key_present(
 def test_print_info_message_skips_blank(capsys) -> None:
     """_print_info_message prints non-blank text and nothing for empty or
     whitespace-only values (output unchanged without messages)."""
-    cli._print_info_message("hello")
-    cli._print_info_message("")
-    cli._print_info_message("   \n\t ")
+    ui = PlainUi()
+    interactions_mod.print_info_message("hello", ui)
+    interactions_mod.print_info_message("", ui)
+    interactions_mod.print_info_message("   \n\t ", ui)
     assert capsys.readouterr().out == "hello\n"
 
 
@@ -433,14 +439,14 @@ def test_ask_yes_no_parsing(monkeypatch: pytest.MonkeyPatch, capsys) -> None:
     picks the default."""
     answers = iter(["maybe", "y"])
     monkeypatch.setattr("builtins.input", lambda prompt="": next(answers))
-    assert cli._ask_yes_no("Configure?") is True
+    assert interactions_mod._ask_yes_no("Configure?") is True
     assert "Please answer" in capsys.readouterr().out
 
     monkeypatch.setattr("builtins.input", lambda prompt="": "no")
-    assert cli._ask_yes_no("Configure?") is False
+    assert interactions_mod._ask_yes_no("Configure?") is False
 
     monkeypatch.setattr("builtins.input", lambda prompt="": "")
-    assert cli._ask_yes_no("Configure?", default=False) is False
+    assert interactions_mod._ask_yes_no("Configure?", default=False) is False
 
 
 def test_home_base_printed_exactly_once(keys_env, home_base, mock_validate, capsys) -> None:
@@ -788,16 +794,13 @@ def test_default_output_is_brief(keys_env, home_base, mock_validate, capsys) -> 
     assert "key mode" not in out
     assert "Warnings:" not in out
     assert "Manual actions:" not in out
-    # suppressed counts are hinted
-    assert "hidden" in out
-    assert "--verbose" in out
-    # env/rc lines: name the vars set and the rc files created in the home base
-    assert "rc files in the home base:" in out
-    assert f"{home_base}/.bashrc: created" in out
-    assert f"{home_base}/.zshrc: created" in out
-    env_line = next(line for line in out.splitlines() if line.startswith("env file:"))
-    assert "created" in env_line
-    assert "sets LLM_GATEWAY_KEY, AZURE_APIM_KEY, ANTHROPIC_AUTH_TOKEN, OPENAI_API_KEY" in env_line
+    # no suppressed-detail hint either
+    assert "hidden" not in out
+    assert "--verbose" not in out
+    # the key-delivery file details are --verbose-only
+    assert "rc files in the home base:" not in out
+    assert "env file:" not in out
+    assert "env/rc file status lines" not in out
 
 
 def test_verbose_output_shows_full_details(keys_env, home_base, mock_validate, capsys) -> None:
@@ -809,12 +812,15 @@ def test_verbose_output_shows_full_details(keys_env, home_base, mock_validate, c
     assert "Warnings:" in out
     assert "Manual actions:" in out
     assert "hidden" not in out
+    # env/rc status lines are verbose-level detail
+    assert "rc files in the home base:" in out
+    assert "env file:" in out
 
 
 def test_rc_modified_label_when_preexisting(keys_env, home_base, mock_validate, capsys) -> None:
     """A pre-existing unguarded .bashrc is reported as modified, not created."""
     (home_base / ".bashrc").write_text("# my rc\n", encoding="utf-8")
-    rc = run(["--home-base", str(home_base), "--harness", "pi"])
+    rc = run(["--home-base", str(home_base), "--harness", "pi", "--verbose"])
     assert rc == 0
     out = capsys.readouterr().out
     assert f"{home_base}/.bashrc: modified (source block appended)" in out
@@ -825,7 +831,7 @@ def test_dry_run_brief_output_has_would_prefix(keys_env, home_base, mock_validat
     rc = run(["--home-base", str(home_base), "--harness", "pi", "--dry-run"])
     assert rc == 0
     out = capsys.readouterr().out
-    assert "Harnesses that would be configured:" in out
+    assert "harness" in out and "status" in out and "providers" in out  # header row
     assert "WOULD no-change" in out  # dry-run writes nothing, so no-change
     assert "Home base:" in out  # plan block still printed in dry-run
 

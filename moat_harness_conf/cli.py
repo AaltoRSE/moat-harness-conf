@@ -4,19 +4,27 @@ The ``moat-harness-conf`` entry point (``[project.scripts]`` in pyproject.toml a
 ``python -m moat-harness-conf`` via ``__main__.py``). Contains zero
 harness-specific branches: everything is driven by the provider registry
 (``providers.py``) and the adapter registry (``adapters/__init__.py``).
+
+All user-facing output goes through a :class:`moat_harness_conf.ui.Ui`
+implementation (see ``ui.py``): the classic line-by-line flow (``PlainUi`",
+the fallback for pipes/non-TTY runs and for ``--plain``/``--debug``) or the
+live-updating Rich view (``live_ui.py``, selected automatically when stdin
+and stdout are both TTYs). This module owns *what* is communicated; the UI
+implementations own *how* it is rendered. The only direct terminal writes
+left here are the raw interactive prompts, which run before any live view
+is active.
 """
 
 from __future__ import annotations
 
 import argparse
 import contextlib
-import getpass
 import importlib.metadata
 import os
 import sys
 from dataclasses import replace
 from pathlib import Path
-from typing import Callable, List, Optional, Sequence, Set, Tuple
+from typing import List, Optional, Sequence, Set, Tuple
 
 from . import __version__
 from .adapters import ADAPTERS, ProviderSelection, adapter_names, build_adapters
@@ -30,18 +38,21 @@ from .home import (
     write_env_file,
 )
 from .httpcheck import check_anthropic_messages, check_provider, discover_models
+from .interactions import Interactions, PlainInteractions
 from .logging_setup import get_logger, setup_logging
-from .models import ModelInfo, ProviderProfile
+from .models import AdapterReport, ModelInfo, PipelineOutcome, ProviderProfile
 from .providers import (
     SPEC_ENV_VAR,
+    ProviderRegistry,
     SpecificationError,
     load_provider_specification,
 )
-from .reporting import (
-    env_status_label,
-    rc_status_label,
-    render_brief_summary,
-    render_summary,
+from .reporting import providers_table_model
+from .ui import (  # noqa: F401 — _BANNER re-exported; tests reference cli._BANNER
+    _BANNER,
+    PlainUi,
+    Ui,
+    select_ui,
 )
 
 EXIT_OK = 0
@@ -56,54 +67,6 @@ logger = get_logger(__name__)
 
 
 # ----------------------------------------------------------------------
-# Startup banner
-# ----------------------------------------------------------------------
-
-
-#: Printed once at the start of every run: ASCII art plus a short
-#: description of what the tool does and how the key prompts behave
-#: (an empty answer skips that provider). Pure presentation.
-_BANNER = r"""
-                                  |>>>
-                                  |
-                              _  _|_  _
-                             |;|_|;|_|;|
-                             \\.    .  /
-                              \\:  .  /
-                               ||:   |
-                               ||:.  |
-                               ||:  .|
-                               ||: , |
-                               ||:   |
-                               ||: . |
-                               ||: , |
-                  __           ||:   |
-                 |__|          ||: . |
-    ~ ~~ ~ ~~ ~ ~~ ~ ~~ ~ ~~   ||: , |  ~ ~~ ~ ~~ ~ ~~ ~ ~~
-                  m o a t - h a r n e s s - c o n f
-
-   This tool configures agentic coding harnesses (pi, claude,
-   codex, aider, goose, opencode, cline, oh-my-pi) so that they
-   work with LLM providers.
-
-   It has been designed to work with moat, that containerizes
-   the agents. If you want to configure agents in your own home
-   directory, run this tool with "--init-home-dir".
-
-   Each provider is offered for configuration in turn; answer no
-   to skip one. Keys are read from the environment when already
-   set; otherwise the provider's key is requested once.
-   Leave a key prompt empty to skip that provider. You can
-   re-run the tool at any time to re-configure the harnesses.
-"""
-
-
-def _print_banner() -> None:
-    """Print the startup banner (ASCII art + tool description)."""
-    print(_BANNER)
-
-
-# ----------------------------------------------------------------------
 # Startup import guard (safety net for source checkouts)
 # ----------------------------------------------------------------------
 
@@ -114,6 +77,8 @@ def _check_dependencies() -> Optional[str]:
         ("tomlkit", "tomlkit"),
         ("ruamel.yaml", "ruamel.yaml"),
         ("jsonschema", "jsonschema"),
+        ("rich", "rich"),
+        ("textual", "textual"),
     ):
         try:
             __import__(module)
@@ -223,6 +188,14 @@ def build_parser() -> argparse.ArgumentParser:
         help="verbose trace of every decision (all secrets masked)",
     )
     parser.add_argument(
+        "--plain",
+        action="store_true",
+        help=(
+            "disable the live-updating view; use the classic line-by-line "
+            "output (also implied by --debug and by non-terminal output)"
+        ),
+    )
+    parser.add_argument(
         "--version",
         action="version",
         version=f"%(prog)s {_version_string()}",
@@ -261,41 +234,11 @@ class UsageError(Exception):
 # ----------------------------------------------------------------------
 
 
-def _ask_yes_no(question: str, default: bool = True) -> bool:
-    """Ask a yes/no question on stdin; bare Enter picks the default.
-
-    Accepts ``y``/``yes``/``n``/``no`` case-insensitively; anything else
-    re-asks. Never used in non-interactive runs (callers gate on the TTY
-    check first, so this must never hang a pipeline).
-    """
-    hint = "[Y/n]" if default else "[y/N]"
-    while True:
-        answer = input(f"{question} {hint}: ").strip().lower()
-        if not answer:
-            return default
-        if answer in ("y", "yes"):
-            return True
-        if answer in ("n", "no"):
-            return False
-        print("Please answer 'y' or 'n'.")
-
-
-def _print_info_message(text: str) -> None:
-    """Print one provider ``info_messages`` text (skipped when blank).
-
-    Interactive, user-facing output on stdout — a sibling of the prompts it
-    accompanies, not debug logging. Empty and whitespace-only values print
-    nothing, so providers without messages leave the output unchanged.
-    """
-    if text and text.strip():
-        print(text)
-
-
 def collect_keys(
     profiles: Sequence[ProviderProfile],
     stdin_is_tty: bool,
-    prompt_fn=None,
-    confirm_fn=None,
+    interactions: Optional[Interactions] = None,
+    ui: Optional[Ui] = None,
 ) -> Tuple[List[ProviderSelection], List[Tuple[ProviderProfile, str]]]:
     """Offer each provider for configuration, then gather its key.
 
@@ -303,31 +246,32 @@ def collect_keys(
     key is already in the environment — is first offered for configuration:
     declining skips it exactly like an empty key answer. A confirmed
     provider takes its key from its environment variable when set (no key
-    prompt) and otherwise from the hidden prompt. Keys are never accepted as
-    CLI arguments. In non-interactive mode nothing is asked: the
+    prompt) and otherwise from :meth:`Interactions.ask_key`. Keys are never
+    accepted as CLI arguments. In non-interactive mode nothing is asked: the
     confirmation is skipped and a missing env var is a hard error for that
     provider. An empty answer at the key prompt skips the provider too.
 
-    A provider's ``info_messages`` texts (from the specification) are printed
-    around the prompts: ``question_message`` before the configure-provider
-    question, ``api_key_message`` above the hidden key prompt — the latter
-    only when the key must actually be entered (not when it comes from the
-    environment, and never in non-interactive runs, where nothing is asked).
+    The questions themselves are asked through ``interactions`` — classic
+    prompts (:class:`PlainInteractions`) or full-screen panels — which also
+    render the provider's ``info_messages`` texts: ``question_message``
+    around the configure-provider question, ``api_key_message`` with the
+    hidden key prompt (the latter only when the key must actually be
+    entered, not when it comes from the environment, and never in
+    non-interactive runs, where nothing is asked).
 
     Returns ``(selections, skipped)`` where ``skipped`` holds
     ``(profile, reason)`` pairs with reason ``"declined"`` (no at the
     confirmation prompt) or ``"empty-key"`` (empty answer at the key
     prompt), so the caller can print an accurate note for each.
     """
-    prompt_fn = prompt_fn if prompt_fn is not None else getpass.getpass
-    confirm_fn = confirm_fn if confirm_fn is not None else _ask_yes_no
+    if interactions is None:
+        interactions = PlainInteractions(ui=ui if ui is not None else PlainUi())
     selections: List[ProviderSelection] = []
     skipped: List[Tuple[ProviderProfile, str]] = []
     for profile in profiles:
         if stdin_is_tty:
-            _print_info_message(profile.info_messages.get("question_message", ""))
             logger.debug("asking whether to configure provider '%s'", profile.name)
-            if not confirm_fn(f"Configure provider '{profile.name}' ({profile.display_name})?"):
+            if not interactions.confirm_provider(profile):
                 logger.debug(
                     "provider '%s' skipped: declined at the confirmation prompt", profile.name
                 )
@@ -344,10 +288,7 @@ def collect_keys(
                 f"{profile.api_key_env} or run interactively to be prompted"
             )
         logger.debug("prompting for provider '%s' key (hidden input)", profile.name)
-        _print_info_message(profile.info_messages.get("api_key_message", ""))
-        key = prompt_fn(
-            f"API key for {profile.name} ({profile.api_key_env}) [leave empty to skip]: "
-        ).strip()
+        key = interactions.ask_key(profile)
         if not key:
             logger.debug("provider '%s' skipped: empty answer at key prompt", profile.name)
             skipped.append((profile, "empty-key"))
@@ -355,6 +296,34 @@ def collect_keys(
         logger.debug("provider '%s': key received from interactive prompt", profile.name)
         selections.append(ProviderSelection(profile=profile, key=key))
     return selections, skipped
+
+
+#: Printed when every selected provider was skipped (declined or empty key).
+NO_PROVIDERS_MESSAGE = (
+    "No providers were configured, so no endpoints were set up. "
+    "Re-run moat-harness-conf to configure them."
+)
+
+
+def announce_provider_status(
+    profiles: Sequence[ProviderProfile],
+    selections: Sequence[ProviderSelection],
+    skipped: Sequence[Tuple[ProviderProfile, str]],
+    ui: Ui,
+) -> None:
+    """Show every selected provider's status as the ``provider | status`` table.
+
+    Replaces the historical per-provider note lines: one row per selected
+    provider (specification order), ``configured`` or ``skipped``. The skip
+    reasons remain on the debug log; the startup banner already explains the
+    re-run behavior.
+    """
+    ui.table(providers_table_model(profiles, [sel.profile.name for sel in selections]))
+    for profile, reason in skipped:
+        if reason == "declined":
+            logger.debug("provider '%s' skipped: declined at the confirmation prompt", profile.name)
+        else:
+            logger.debug("provider '%s' skipped: no API key entered", profile.name)
 
 
 # ----------------------------------------------------------------------
@@ -398,6 +367,7 @@ def resolve_specification_path(specification_flag: Optional[str]) -> Optional[Pa
 def discover_selection_models(
     selections: List[ProviderSelection],
     no_verify: bool,
+    ui: Optional[Ui] = None,
 ) -> Tuple[List[ProviderSelection], Set[str], List[str]]:
     """Discover model catalogs for providers whose specification omits ``models``.
 
@@ -418,6 +388,7 @@ def discover_selection_models(
     already succeeded (validation can be skipped for them), and human-readable
     failure details for providers that could not be resolved.
     """
+    ui = ui if ui is not None else PlainUi()
     resolved: List[ProviderSelection] = []
     discovery_validated: Set[str] = set()
     failures: List[str] = []
@@ -431,9 +402,10 @@ def discover_selection_models(
             profile.name,
             profile.base_url,
         )
+        ui.stage_start("discover", profile.name)
         ok, detail, models, default_model = discover_models(profile, sel.key)
         if ok:
-            print(f"discover: {detail}")
+            ui.stage_result("discover", profile.name, f"discover: {detail}", ok=True)
             discovery_validated.add(profile.name)
             resolved.append(
                 ProviderSelection(
@@ -452,21 +424,24 @@ def discover_selection_models(
                 context_window=0,
                 max_output_tokens=0,
             )
-            print(
+            ui.say(
                 f"warning: model discovery failed for provider '{profile.name}' ({detail}); "
                 f"configuring only the specification's default_model "
                 f"'{profile.default_model}' with unknown metadata (--no-verify)"
             )
+            ui.stage_failed("discover", profile.name)
             resolved.append(
                 ProviderSelection(profile=replace(profile, models=(fallback,)), key=sel.key)
             )
             continue
+        ui.stage_failed("discover", profile.name)
         failures.append(detail)
     return resolved, discovery_validated, failures
 
 
 def probe_anthropic_messages(
     selections: List[ProviderSelection],
+    ui: Optional[Ui] = None,
 ) -> List[ProviderSelection]:
     """Probe each provider for the Anthropic messages API (claude's protocol).
 
@@ -478,6 +453,7 @@ def probe_anthropic_messages(
     harness unconfigured and its ``ANTHROPIC_AUTH_TOKEN`` env alias is
     omitted. A failed probe never fails the run.
     """
+    ui = ui if ui is not None else PlainUi()
     probed: List[ProviderSelection] = []
     for sel in selections:
         profile = sel.profile
@@ -485,10 +461,11 @@ def probe_anthropic_messages(
             "probing provider '%s' for the Anthropic messages API",
             profile.name,
         )
+        ui.stage_start("anthropic", profile.name)
         ok, detail, messages_url = check_anthropic_messages(profile, sel.key)
-        print(f"anthropic: {detail}")
+        ui.stage_result("anthropic", profile.name, f"anthropic: {detail}", ok=ok)
         if not ok:
-            print(
+            ui.say(
                 f"note: claude will not be configured for provider '{profile.name}' "
                 "(no Anthropic messages API)"
             )
@@ -507,11 +484,16 @@ def probe_anthropic_messages(
 
 def run(argv: Optional[Sequence[str]] = None) -> int:
     """Run moat-harness-conf; returns the process exit code."""
-    _print_banner()
+    # UI selection before the banner (the banner is user-facing output too).
+    # The flags are not parsed yet, so selection assumes the terminal default;
+    # --plain/--debug downgrade right after parsing — safe because no live
+    # region starts before the first HTTP stage, so nothing has been drawn.
+    ui = select_ui(sys.stdin.isatty(), sys.stdout.isatty(), debug=False, plain=False)
+    ui.banner()
 
     dep_problem = _check_dependencies()
     if dep_problem:
-        print(dep_problem, file=sys.stderr)
+        ui.error(dep_problem)
         return EXIT_MISSING_DEP
 
     parser = build_parser()
@@ -519,28 +501,29 @@ def run(argv: Optional[Sequence[str]] = None) -> int:
     # Logging standard: configure the package logger once, right after the
     # flags are known (--debug ⇒ DEBUG level, otherwise WARNING).
     setup_logging(args.debug)
+    if args.debug or args.plain:
+        ui = PlainUi()
 
     # Load the provider specification first: everything downstream (provider
     # name validation, key collection, validation, adapters) derives from it.
     spec_path = resolve_specification_path(args.provider_specification)
     if spec_path is None:
-        print(
+        ui.error(
             "error: no provider specification given; pass --provider-specification "
-            f"PATH or set ${SPEC_ENV_VAR} (see the examples/ folder for the format)",
-            file=sys.stderr,
+            f"PATH or set ${SPEC_ENV_VAR} (see the examples/ folder for the format)"
         )
         return EXIT_USAGE
     try:
         registry = load_provider_specification(spec_path)
     except SpecificationError as exc:
-        print(f"error: {exc}", file=sys.stderr)
+        ui.error(f"error: {exc}")
         return EXIT_USAGE
 
     try:
         provider_names = _parse_csv(args.provider, registry.names(), "--provider")
         harness_names = _parse_csv(args.harness, adapter_names(), "--harness")
     except UsageError as exc:
-        print(f"error: {exc}", file=sys.stderr)
+        ui.error(f"error: {exc}")
         return EXIT_USAGE
     logger.debug(
         "selection: providers=[%s] harnesses=[%s] dry-run=%s",
@@ -549,81 +532,143 @@ def run(argv: Optional[Sequence[str]] = None) -> int:
         args.dry_run,
     )
 
+    # Full-screen mode: the Textual wizard captures the whole terminal for
+    # the rest of the run (intro, questions, endpoint verification, summary
+    # view, exit gate); all output stays inside the Textual view. The
+    # pre-flight checks above deliberately stay on plain stderr — a broken
+    # specification or argument must not require a UI to be readable.
+    if sys.stdin.isatty() and sys.stdout.isatty() and not args.debug and not args.plain:
+        return _run_fullscreen(args, registry, provider_names, harness_names)
+
+    # Plain/live flows ask their questions through PlainInteractions (the
+    # prompts are unchanged, byte for byte). Never prompts in non-interactive
+    # runs: an interactions object is only attached when stdin is a TTY.
+    interactions: Optional[Interactions] = None
+    if sys.stdin.isatty():
+        interactions = PlainInteractions(ui=ui)
+
     # Resolve the home base before asking for keys and announce it: the user
     # should know where the configuration will be written before entering any
-    # secrets. (Never prompts in non-interactive runs; a prompt callable is
-    # only attached when stdin is a TTY.)
-    prompt: Optional[Callable[[], str]] = None
-    if sys.stdin.isatty():
-
-        def _prompt() -> str:
-            return input("Home base directory path: ")
-
-        prompt = _prompt
-
+    # secrets.
     try:
-        home_base = resolve_home_base(args.home_base, args.init_home_dir, prompt=prompt)
+        home_base = resolve_home_base(
+            args.home_base,
+            args.init_home_dir,
+            prompt=interactions.ask_home_base if interactions is not None else None,
+        )
     except RuntimeError as exc:
-        print(f"error: {exc}", file=sys.stderr)
+        ui.error(f"error: {exc}")
         return EXIT_USAGE
-    print(f"Home base: {home_base}")
+    ui.say(f"Home base: {home_base}")
 
     try:
         selections, skipped_profiles = collect_keys(
             [registry.get(name) for name in provider_names],
             stdin_is_tty=sys.stdin.isatty(),
+            interactions=interactions,
+            ui=ui,
         )
     except UsageError as exc:
-        print(f"error: {exc}", file=sys.stderr)
+        ui.error(f"error: {exc}")
         return EXIT_USAGE
 
     # A provider is skipped entirely (no adapter entry, no validation, no
     # env-file entry) when it is declined at the confirmation prompt or its
-    # key prompt is answered empty. The user is told they can re-run the tool.
-    for profile, reason in skipped_profiles:
-        if reason == "declined":
-            logger.debug("provider '%s' skipped: declined at the confirmation prompt", profile.name)
-            print(
-                f"note: provider '{profile.name}' skipped at the confirmation "
-                "prompt; endpoint not configured — re-run moat-harness-conf "
-                "to configure it"
-            )
-        else:
-            logger.debug("provider '%s' skipped: no API key entered", profile.name)
-            print(
-                f"note: no API key entered for provider '{profile.name}' "
-                f"({profile.api_key_env}); endpoint not configured — re-run "
-                "moat-harness-conf after retrieving the key to configure it"
-            )
+    # key prompt is answered empty; the provider | status table shows it.
+    announce_provider_status(
+        [registry.get(name) for name in provider_names], selections, skipped_profiles, ui
+    )
     if not selections:
-        print(
-            "No providers were configured, so no endpoints were set up. "
-            "Re-run moat-harness-conf to configure them."
-        )
+        ui.say(NO_PROVIDERS_MESSAGE)
         return EXIT_OK
 
     if not args.dry_run:
         home_base.mkdir(parents=True, exist_ok=True)
 
+    # Discovery, probing, validation, adapters, env/rc writes, and the
+    # summary — everything that can hold the live view. Wrapped so the view
+    # always releases the terminal, even on unexpected errors. The summary
+    # itself is rendered inside _configure_and_report (same call path for
+    # every UI mode).
+    outcome = _configure_and_report(args, ui, home_base, selections, harness_names)
+    return outcome.exit_code
+
+
+def _rc_plan_action(rc: Path, dry_run: bool) -> str:
+    """Describe what will happen to one rc file (a verbose plan line)."""
+    if not rc.exists():
+        return "create" if not dry_run else "would create"
+    guarded = ""
+    with contextlib.suppress(OSError):
+        guarded = rc.read_text(encoding="utf-8")
+    if "# >>> moat-harness-conf >>>" in guarded:
+        return "source block already present"
+    return "append source block" if not dry_run else "would append source block"
+
+
+def _configure_and_report(
+    args: argparse.Namespace,
+    ui: Ui,
+    home_base: Path,
+    selections: List[ProviderSelection],
+    harness_names: List[str],
+) -> PipelineOutcome:
+    """Run the post-key pipeline, then render the summary, on every path.
+
+    Every UI mode renders the final block here — the plain/live flows print
+    it to stdout, the full-screen wizard's ``TuiUi`` draws it into the
+    summary panel before the exit gate. ``ui.finish()`` is guaranteed even
+    when the pipeline raises.
+    """
+    try:
+        outcome = _configure(args, ui, home_base, selections, harness_names)
+        ui.summary(outcome, args.dry_run, args.verbose)
+        return outcome
+    finally:
+        ui.finish()
+
+
+def _configure(
+    args: argparse.Namespace,
+    ui: Ui,
+    home_base: Path,
+    selections: List[ProviderSelection],
+    harness_names: List[str],
+) -> PipelineOutcome:
+    """Discover, probe, validate, configure, and write — the post-key pipeline.
+
+    Called by :func:`_configure_and_report` once the keys are collected;
+    carries the run from model discovery through the env/rc writes. All
+    progress output goes through ``ui``; ``args`` supplies the
+    ``--dry-run``/``--verbose``/``--no-verify`` behavior. Selections are
+    replaced in place as discovery and the Anthropic probe refine the
+    profiles. The summary itself is rendered by the caller from the returned
+    :class:`PipelineOutcome`.
+    """
     # Providers whose specification omits the model catalog get it discovered
     # from the /models endpoint now, after the keys are known (see §5/§8 of
     # AGENTS.md). This must happen before the adapters run. A failed discovery
     # aborts the run (exit 3) — without a model catalog there is nothing to
     # configure — except the --no-verify escape hatch with a spec'd default.
+    reports: List[AdapterReport] = []
     selections, discovered_validated, discovery_failures = discover_selection_models(
-        selections, no_verify=args.no_verify
+        selections, no_verify=args.no_verify, ui=ui
     )
     if discovery_failures:
         for failure in discovery_failures:
-            print(f"error: {failure}", file=sys.stderr)
-        print(
+            ui.error(f"error: {failure}")
+        ui.error(
             "error: model discovery failed; refusing to write configs (a provider "
             "without a model catalog cannot be configured — check the endpoint/key, "
             "give the provider an explicit 'models' list in the specification, or "
-            "set its 'default_model' and use --no-verify to configure just that model)",
-            file=sys.stderr,
+            "set its 'default_model' and use --no-verify to configure just that model)"
         )
-        return EXIT_VALIDATION
+        return PipelineOutcome(
+            exit_code=EXIT_VALIDATION,
+            home_base=home_base,
+            reports=reports,
+            configured_names=[sel.profile.name for sel in selections],
+        )
 
     # Probe whether the providers also expose the Anthropic messages API
     # (claude's native protocol), once per provider. Runs after discovery (the
@@ -633,7 +678,7 @@ def run(argv: Optional[Sequence[str]] = None) -> int:
     # validation. Skipped with --no-verify (the claude adapter then configures
     # optimistically) and when claude is not among the selected harnesses.
     if "claude" in harness_names and not args.no_verify:
-        selections = probe_anthropic_messages(selections)
+        selections = probe_anthropic_messages(selections, ui=ui)
     else:
         logger.debug(
             "skipping the Anthropic messages probe (%s)",
@@ -651,23 +696,12 @@ def run(argv: Optional[Sequence[str]] = None) -> int:
     aliases = collect_env_aliases(harness_names, selections[0].profile)
     if args.verbose:
         env_plan: EnvFileReport = plan_env_entries(home_base, sel_pairs, aliases)
-        print("Env file entries (values fully masked):")
-        for var, masked in env_plan.entries:
-            print(f"  export {var}={masked}")
-        print("RC files:")
+        plan_lines = ["Env file entries (values fully masked):"]
+        plan_lines.extend(f"  export {var}={masked}" for var, masked in env_plan.entries)
+        plan_lines.append("RC files:")
         for rc in rc_paths(home_base):
-            action = "create" if not args.dry_run else "would create"
-            if rc.exists():
-                guarded = ""
-                with contextlib.suppress(OSError):
-                    guarded = rc.read_text(encoding="utf-8")
-                if "# >>> moat-harness-conf >>>" in guarded:
-                    action = "source block already present"
-                else:
-                    action = (
-                        "append source block" if not args.dry_run else "would append source block"
-                    )
-            print(f"  {rc}: {action}")
+            plan_lines.append(f"  {rc}: {_rc_plan_action(rc, args.dry_run)}")
+        ui.plan(plan_lines)
 
     # Validate each selected provider once (host-side; containers inherit
     # host networking). Providers whose catalog was just discovered skip the
@@ -687,19 +721,24 @@ def run(argv: Optional[Sequence[str]] = None) -> int:
                 sel.profile.name,
                 sel.profile.base_url,
             )
+            ui.stage_start("validate", sel.profile.name)
             ok, detail = check_provider(sel.profile, sel.key)
-            print(f"validate: {detail}")
+            ui.stage_result("validate", sel.profile.name, f"validate: {detail}", ok=ok)
             if not ok:
                 all_ok = False
         if not all_ok:
-            print(
+            ui.error(
                 "error: provider validation failed; refusing to write configs "
-                "(use --no-verify to proceed anyway)",
-                file=sys.stderr,
+                "(use --no-verify to proceed anyway)"
             )
-            return EXIT_VALIDATION
+            return PipelineOutcome(
+                exit_code=EXIT_VALIDATION,
+                home_base=home_base,
+                reports=reports,
+                configured_names=[sel.profile.name for sel in selections],
+            )
     else:
-        print("skipping endpoint validation (--no-verify)")
+        ui.say("skipping endpoint validation (--no-verify)")
 
     # Configure harnesses via the registry (zero harness-specific branches).
     # Container mode unless --init-home-dir: the moat runner mounts the home
@@ -714,7 +753,10 @@ def run(argv: Optional[Sequence[str]] = None) -> int:
     reports = []
     for adapter in adapters:
         logger.debug("running adapter: %s", adapter.name)
-        reports.append(adapter.run())
+        ui.harness_start(adapter.name)
+        report = adapter.run()
+        ui.harness_end(report)
+        reports.append(report)
 
     # Managed env file + rc integration (real writes only when not dry-run).
     env_report = write_env_file(home_base, sel_pairs, aliases=aliases, dry_run=args.dry_run)
@@ -725,32 +767,44 @@ def run(argv: Optional[Sequence[str]] = None) -> int:
     # Summaries cover the providers actually configured: a key-skipped
     # provider has no statuses and must not shift the default marker.
     configured_names = [sel.profile.name for sel in selections]
-    if args.verbose:
-        print(render_summary(reports, configured_names, args.dry_run))
-    else:
-        print(render_brief_summary(reports, configured_names, args.dry_run))
-        # Suppress warnings/manual notes by default; say how much was hidden.
-        n_warnings = sum(len(r.warnings) for r in reports)
-        n_notes = sum(len(r.manual_notes) for r in reports)
-        counts = []
-        if n_warnings:
-            counts.append(f"{n_warnings} warning(s)")
-        if n_notes:
-            counts.append(f"{n_notes} manual-action note(s)")
-        if counts:
-            print(f"{' and '.join(counts)} hidden; rerun with --verbose to show them")
-    if not args.dry_run:
-        var_names = ", ".join(var for var, _masked in env_report.entries)
-        print(
-            f"env file: {env_status_label(env_report.status)}: {env_report.path} (sets {var_names})"
-        )
-        print("rc files in the home base:")
-        for rc in rc_reports:
-            print(f"  {rc.path}: {rc_status_label(rc.status)}")
+    exit_code = EXIT_CONFIG_WRITE if any(not r.ok for r in reports) else EXIT_OK
+    return PipelineOutcome(
+        exit_code=exit_code,
+        home_base=home_base,
+        reports=reports,
+        configured_names=configured_names,
+        env_report=env_report,
+        rc_reports=rc_reports,
+    )
 
-    if any(not r.ok for r in reports):
-        return EXIT_CONFIG_WRITE
-    return EXIT_OK
+
+def _run_fullscreen(
+    args: argparse.Namespace,
+    registry: ProviderRegistry,
+    provider_names: List[str],
+    harness_names: List[str],
+) -> int:
+    """Run the whole flow inside the full-screen Textual wizard.
+
+    The app captures the terminal (alternate screen) for the intro, the
+    questions (home base, provider confirmations, key entry), and the
+    endpoint verification view; the pipeline itself runs in a Textual thread
+    worker, driving a :class:`moat_harness_conf.tui.TuiUi`. The final summary is
+    rendered into the wizard's summary panel before the exit gate — in the
+    UI flow all outputs go to the Textual view, nothing is reprinted to the
+    restored terminal.
+    """
+    from .tui import WizardApp  # late import: plain flows never pay for it
+
+    profiles = [registry.get(name) for name in provider_names]
+    app = WizardApp(
+        args=args,
+        profiles=profiles,
+        harness_names=harness_names,
+        pipeline=_configure_and_report,
+    )
+    code = app.run()
+    return code if code is not None else EXIT_OK
 
 
 def main() -> None:
