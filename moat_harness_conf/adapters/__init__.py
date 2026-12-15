@@ -20,6 +20,8 @@ from .goose import GooseAdapter
 from .oh_my_pi import OhMyPiAdapter
 from .opencode import OpencodeAdapter
 from .pi import PiAdapter
+from .vscode import VscodeAdapter
+from .vscodium import VscodiumAdapter
 
 #: Registry of all implemented harness adapters, keyed by harness name.
 ADAPTERS: Dict[str, Type[Adapter]] = {
@@ -31,6 +33,8 @@ ADAPTERS: Dict[str, Type[Adapter]] = {
     OhMyPiAdapter.name: OhMyPiAdapter,
     OpencodeAdapter.name: OpencodeAdapter,
     PiAdapter.name: PiAdapter,
+    VscodeAdapter.name: VscodeAdapter,
+    VscodiumAdapter.name: VscodiumAdapter,
 }
 
 __all__ = [

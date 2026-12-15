@@ -557,7 +557,10 @@ def test_env_rc_plan_sections_are_verbose_only(keys_env, home_base, mock_validat
 # ----------------------------------------------------------------------
 
 
-ALL_HARNESSES = ["--harness", "codex,claude,opencode,pi,oh-my-pi,aider,goose,cline"]
+ALL_HARNESSES = [
+    "--harness",
+    "codex,claude,opencode,pi,oh-my-pi,aider,goose,cline,vscode,vscodium",
+]
 
 
 def test_full_run_creates_everything(keys_env, home_base, mock_validate, capsys) -> None:
@@ -578,6 +581,8 @@ def test_full_run_creates_everything(keys_env, home_base, mock_validate, capsys)
         home_base / ".aider.conf.yml",
         home_base / ".config/goose/config.yaml",
         home_base / ".cline/data/settings/providers.json",
+        home_base / ".config/Code/User/settings.json",
+        home_base / ".config/VSCodium/User/settings.json",
         home_base / ".config/moat-harness-conf/env.sh",
         home_base / ".bashrc",
         home_base / ".zshrc",
@@ -607,7 +612,18 @@ def test_full_run_creates_everything(keys_env, home_base, mock_validate, capsys)
     # summary mentions every harness; outside the startup banner (which
     # deliberately mentions the moat container runner) there is no
     # containerization talk
-    for harness in ("codex", "claude", "opencode", "pi", "oh-my-pi", "aider", "goose", "cline"):
+    for harness in (
+        "codex",
+        "claude",
+        "opencode",
+        "pi",
+        "oh-my-pi",
+        "aider",
+        "goose",
+        "cline",
+        "vscode",
+        "vscodium",
+    ):
         assert harness in out
     assert "container" not in out.replace(cli._BANNER, "").lower()
 
@@ -786,7 +802,18 @@ def test_default_output_is_brief(keys_env, home_base, mock_validate, capsys) -> 
     assert rc == 0
     out = capsys.readouterr().out
     # names every harness and both providers
-    for harness in ("codex", "claude", "opencode", "pi", "oh-my-pi", "aider", "goose", "cline"):
+    for harness in (
+        "codex",
+        "claude",
+        "opencode",
+        "pi",
+        "oh-my-pi",
+        "aider",
+        "goose",
+        "cline",
+        "vscode",
+        "vscodium",
+    ):
         assert harness in out
     assert "llm-gateway (default)" in out
     assert "azure" in out

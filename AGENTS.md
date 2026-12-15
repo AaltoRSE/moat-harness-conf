@@ -18,12 +18,14 @@ permission.
 
 ## 1. Goal
 
-One command configures any subset of eight harnesses to talk to one or more
+One command configures any subset of ten harnesses to talk to one or more
 providers from the provider specification (§5), writing each harness's
 **global user configuration** under a chosen **home base** directory. Keys are
 supplied via environment variables or an interactive hidden prompt — never as
 CLI arguments. Provider facts live in the specification file, not the code
-base: adding or changing a provider never requires a code change.
+base: adding or changing a provider never requires a code change. Two of the
+harnesses (``vscode``/``vscodium``) configure an editor's user settings
+(no provider, no key — see the §7 table).
 
 ### Runtime context — why a home base
 
@@ -79,7 +81,7 @@ moat-harness-conf [--provider-specification=PATH] [--provider=NAME[,NAME…]]
 |---|---|
 | `--provider-specification PATH` | Path to the JSON provider specification (§5). Wins over the `MOAT_HARNESS_CONF_PROVIDERS` environment variable. Missing/invalid file → usage error (exit 1). |
 | `--provider` | Comma-separated subset of the providers defined in the specification. Default: all, in specification order. Order matters (see §5 default-model rule). Unknown name → usage error listing the valid names from the specification. |
-| `--harness` | Comma-separated subset of `aider,claude,cline,codex,goose,oh-my-pi,opencode,pi`. Default: all eight. Validated against the adapter registry. |
+| `--harness` | Comma-separated subset of `aider,claude,cline,codex,goose,oh-my-pi,opencode,pi,vscode,vscodium`. Default: all ten. Validated against the adapter registry. |
 | `--init-home-dir` | Use the user's real `$HOME` as home base — i.e. configure the host home for running harnesses directly on the host instead of inside containers. Host mode also disables container-mode sandbox relaxation (Codex `sandbox_mode`; §7/§8). |
 | `--home-base PATH` | Explicit home base; wins over `$MOAT_HARNESS_CONF_HOME_BASE` and over `--init-home-dir`. |
 | `--no-verify` | Skip the `/models` endpoint validation and the Anthropic messages probe (§8). Does not skip model discovery (§5): a discovery-mode provider still needs the endpoint for its catalog, falling back to a spec'd `default_model` alone if discovery fails. |
@@ -442,6 +444,8 @@ literal-key mode):
 | **aider** | `.aider.conf.yml` | top-level `model: openai/<model-id>` + `openai-api-base` (openai-compatible flow); YAML merged with ruamel round-trip; single endpoint — default provider only | env-ref (`OPENAI_API_KEY` alias); azure default → warning (APIM header not expressible via env) |
 | **goose** | `.config/goose/config.yaml` | `active_provider: openai` + `providers.openai.{enabled, model, configured}` + `OPENAI_BASE_URL` (goose normalizes `/v1`-suffixed URLs); **keys never in config.yaml**; single active provider — default only | env-ref (`OPENAI_API_KEY` alias; azure also `OPENAI_CUSTOM_HEADERS` alias) |
 | **cline** | `.cline/data/settings/providers.json` | `{version: 1, lastUsedProvider, providers: {<instance>: {settings, updatedAt, tokenSource}}}`; both selected providers written as distinct `moat-<name>` instances (user instances preserved); built-in `openai-compatible` provider resolves `OPENAI_API_KEY` when no literal `apiKey` is stored; `updatedAt` only refreshed when settings actually change (idempotency) | env-ref (gateway) / **literal** (azure `headers`, file chmod 0600) → `mixed` when both |
+| **vscode** | `.config/Code/User/settings.json` | user `settings.json` — moat-owned keys re-asserted (currently only `window.dialogStyle = "custom"`; `MANAGED_SETTINGS` in `adapters/vscode.py`); a file already holding every managed value is left **byte-for-byte untouched** (comments and all); a pre-existing file is parsed as JSONC (VS Code tolerates comments/trailing commas, `src/vs/base/common/json.ts`) and, only when a change must be written, comments/trailing commas are stripped with a warning (the timestamped backup preserves the original); unparseable files fail the adapter without writing; single flat config — not provider-bound, provider selections are ignored, `provider_status` stays empty | none (`key_mode` `n/a`; no providers, no keys) |
+| **vscodium** | `.config/VSCodium/User/settings.json` | identical to vscode, VSCodium's user-data dir (product name `VSCodium`) | none (as vscode) |
 
 ## 8. Validation, idempotency, safety
 

@@ -165,7 +165,7 @@ class AdapterReport:
     files_updated: List[str] = field(default_factory=list)
     files_unchanged: List[str] = field(default_factory=list)
     backups: List[str] = field(default_factory=list)
-    key_mode: str = "env-ref"  # env-ref | literal
+    key_mode: str = "env-ref"  # env-ref | literal | n/a (no keys involved)
     parse_check: str = "not-run"  # ok | failed:<reason> | skipped (dry-run)
     provider_status: Dict[str, str] = field(default_factory=dict)
     warnings: List[str] = field(default_factory=list)

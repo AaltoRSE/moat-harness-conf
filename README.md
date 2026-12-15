@@ -2,7 +2,8 @@
 
 **moat-harness-conf** is a companion tool for moat that makes it easy to
 configure the agentic coding harnesses present in moat's default image —
-**pi, oh-my-pi, Codex, OpenCode, Claude Code, aider, goose, and cline**.
+**pi, oh-my-pi, Codex, OpenCode, Claude Code, aider, goose, and cline** —
+plus the **VS Code / VSCodium** user settings (which need no provider or key).
 
 You describe your LLM providers once in a small JSON file (endpoint URL, API-key
 variable, model list); one command then writes each harness's global
@@ -155,6 +156,8 @@ Ready-made examples are in [`examples/`](examples/) — start from
 | `aider` | `.aider.conf.yml` |
 | `goose` | `.config/goose/config.yaml` |
 | `cline` | `.cline/data/settings/providers.json` |
+| `vscode` | `.config/Code/User/settings.json` (editor settings, e.g. `window.dialogStyle`; no provider/key needed) |
+| `vscodium` | `.config/VSCodium/User/settings.json` (same as vscode) |
 
 Select a subset with `--harness=pi,codex,…`. Moat-written entries are merged
 into existing configs: unrelated settings, other providers, and safety

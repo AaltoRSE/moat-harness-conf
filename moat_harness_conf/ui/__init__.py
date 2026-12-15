@@ -58,8 +58,8 @@ _BANNER = r"""
                   m o a t - h a r n e s s - c o n f
 
    This tool configures agentic coding harnesses (pi, claude,
-   codex, aider, goose, opencode, cline, oh-my-pi) so that they
-   work with LLM providers.
+   codex, aider, goose, opencode, cline, oh-my-pi) for use with
+   LLM providers, plus vscode/vscodium editor settings (no key).
 
    It has been designed to work with moat, that containerizes
    the agents. If you want to configure agents in your own home
